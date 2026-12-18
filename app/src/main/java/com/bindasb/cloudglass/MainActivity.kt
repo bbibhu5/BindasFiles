@@ -71,6 +71,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.bindasb.cloudglass.data.AppearanceSettings
 import com.bindasb.cloudglass.data.LocalFileRepository
 import com.bindasb.cloudglass.data.ThemePreferences
+import com.bindasb.cloudglass.model.CloudProviderType
 import com.bindasb.cloudglass.model.FileCategory
 import com.bindasb.cloudglass.model.FileItem
 import com.bindasb.cloudglass.model.FileKind
@@ -146,6 +147,7 @@ private fun BindasFilesRoot(
     var selectedTab by remember { mutableStateOf(MainTab.HOME) }
     var activeCategory by remember { mutableStateOf<FileCategory?>(null) }
     var activeBrowserPath by remember { mutableStateOf(LocalFileRepository.rootStoragePath) }
+    var activeCloudProvider by remember { mutableStateOf<CloudProviderType?>(null) }
     var activeViewer by remember { mutableStateOf<ActiveViewer?>(null) }
     var showAllFilesPrompt by remember { mutableStateOf(false) }
 
@@ -336,7 +338,7 @@ private fun BindasFilesRoot(
                                     activeCategory = cat
                                     selectedTab = MainTab.FILES
                                 },
-                                onOpenCloud = { selectedTab = MainTab.CLOUD },
+                                onOpenCloud = { prov -> activeCloudProvider = prov; selectedTab = MainTab.CLOUD },
                                 onOpenSettings = { selectedTab = MainTab.SETTINGS },
                                 onLaunchScanner = ::launchDocumentScanner,
                                 onOpenFile = ::openFileInBuiltInViewer
@@ -350,6 +352,7 @@ private fun BindasFilesRoot(
                                 onShowMessage = ::showMsg
                             )
                             MainTab.CLOUD -> CloudHubScreen(
+                                initialProvider = activeCloudProvider,
                                 onOpenDownloadedFile = ::openFileInBuiltInViewer,
                                 onShowMessage = ::showMsg
                             )
@@ -388,6 +391,9 @@ private fun BindasFilesRoot(
                                         if (tab == MainTab.FILES) {
                                             activeCategory = null
                                             activeBrowserPath = LocalFileRepository.rootStoragePath
+                                        }
+                                        if (tab == MainTab.CLOUD) {
+                                            activeCloudProvider = null
                                         }
                                         selectedTab = tab
                                     }

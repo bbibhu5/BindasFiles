@@ -68,6 +68,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.bindasb.cloudglass.data.LocalFileRepository
 import com.bindasb.cloudglass.data.SortOrder
+import com.bindasb.cloudglass.data.TransferClipboard
+import com.bindasb.cloudglass.data.cloud.CloudManager
 import com.bindasb.cloudglass.data.archive.ArchiveEngine
 import com.bindasb.cloudglass.model.FileCategory
 import com.bindasb.cloudglass.model.FileItem
@@ -104,8 +106,6 @@ fun FileBrowserScreen(
     var showSortMenu by remember { mutableStateOf(false) }
 
     var selectedPaths by remember { mutableStateOf<Set<String>>(emptySet()) }
-    var clipboardPaths by remember { mutableStateOf<List<String>>(emptyList()) }
-    var isMoveMode by remember { mutableStateOf(false) }
 
     var showNewDialog by remember { mutableStateOf(false) }
     var newItemName by remember { mutableStateOf("") }
@@ -221,7 +221,7 @@ fun FileBrowserScreen(
             }
 
             // Full Action Toolbar (Select All, Copy, Move, Paste, ZIP, Delete, Close)
-            AnimatedVisibility(visible = selectedPaths.isNotEmpty() || clipboardPaths.isNotEmpty()) {
+            AnimatedVisibility(visible = selectedPaths.isNotEmpty() || TransferClipboard.hasItems) {
                 LiquidGlassCard(
                     modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
                     tint = MaterialTheme.colorScheme.primary
@@ -238,17 +238,17 @@ fun FileBrowserScreen(
                             }) { Icon(Icons.Rounded.SelectAll, contentDescription = "Select All") }
 
                             IconButton(onClick = {
-                                clipboardPaths = selectedPaths.toList()
-                                isMoveMode = false
+                                val chosen = files.filter { it.path in selectedPaths }
+                                TransferClipboard.setLocal(chosen, move = false)
                                 selectedPaths = emptySet()
-                                onShowMessage("Copied ${clipboardPaths.size} item(s). Navigate & tap Paste.")
+                                onShowMessage("Copied ${chosen.size} item(s). Open any folder or Cloud Drive & tap Paste.")
                             }) { Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy") }
 
                             IconButton(onClick = {
-                                clipboardPaths = selectedPaths.toList()
-                                isMoveMode = true
+                                val chosen = files.filter { it.path in selectedPaths }
+                                TransferClipboard.setLocal(chosen, move = true)
                                 selectedPaths = emptySet()
-                                onShowMessage("Cut ${clipboardPaths.size} item(s). Navigate & tap Paste.")
+                                onShowMessage("Cut ${chosen.size} item(s). Open any folder or Cloud Drive & tap Move Here.")
                             }) { Icon(Icons.Rounded.ContentCut, contentDescription = "Move") }
 
                             IconButton(onClick = {
@@ -270,20 +270,30 @@ fun FileBrowserScreen(
                             }
                         }
 
-                        if (clipboardPaths.isNotEmpty() && categoryFilter == null) {
+                        if (TransferClipboard.hasItems && categoryFilter == null) {
                             TextButton(onClick = {
                                 scope.launch {
-                                    val res = if (isMoveMode) LocalFileRepository.moveFiles(clipboardPaths, currentPath)
-                                    else LocalFileRepository.copyFiles(clipboardPaths, currentPath)
-                                    res.onSuccess {
-                                        onShowMessage("${if (isMoveMode) "Moved" else "Copied"} $it item(s)")
-                                        clipboardPaths = emptyList()
+                                    val moving = TransferClipboard.isMove
+                                    onShowMessage(if (moving) "Moving items..." else "Copying items...")
+                                    CloudManager.pasteEntriesToLocal(
+                                        context = context,
+                                        entries = TransferClipboard.entries,
+                                        destDirPath = currentPath,
+                                        isMove = moving
+                                    ).onSuccess {
+                                        onShowMessage("${if (moving) "Moved" else "Copied"} $it item(s)")
+                                        TransferClipboard.clear()
                                         reload()
-                                    }.onFailure { onShowMessage("Paste failed: ${it.message}") }
+                                    }.onFailure { onShowMessage("Transfer failed: ${it.message}") }
                                 }
                             }) {
                                 Icon(Icons.Rounded.ContentPaste, contentDescription = "Paste")
-                                Text(if (isMoveMode) " Move Here" else " Paste Here")
+                                Text(" ${TransferClipboard.summaryLabel()}")
+                            }
+                            if (selectedPaths.isEmpty()) {
+                                IconButton(onClick = { TransferClipboard.clear() }) {
+                                    Icon(Icons.Rounded.Close, contentDescription = "Clear clipboard")
+                                }
                             }
                         }
                     }
@@ -382,12 +392,12 @@ fun FileBrowserScreen(
                                         DropdownMenuItem(
                                             text = { Text("Copy") },
                                             leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) },
-                                            onClick = { clipboardPaths = listOf(item.path); isMoveMode = false; menuOpen = false; onShowMessage("Copied ${item.name}") }
+                                            onClick = { TransferClipboard.setLocal(listOf(item), move = false); menuOpen = false; onShowMessage("Copied ${item.name}. Open any storage or Cloud Drive & tap Paste.") }
                                         )
                                         DropdownMenuItem(
                                             text = { Text("Move") },
                                             leadingIcon = { Icon(Icons.Rounded.ContentCut, null) },
-                                            onClick = { clipboardPaths = listOf(item.path); isMoveMode = true; menuOpen = false; onShowMessage("Cut ${item.name}") }
+                                            onClick = { TransferClipboard.setLocal(listOf(item), move = true); menuOpen = false; onShowMessage("Cut ${item.name}. Open any storage or Cloud Drive & tap Move Here.") }
                                         )
                                         DropdownMenuItem(
                                             text = { Text("Rename") },

@@ -16,9 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Code
@@ -87,6 +86,7 @@ import java.io.File
 
 private data class QuickAccessItem(
     val title: String,
+    val subtitle: String,
     val path: String,
     val icon: ImageVector,
     val color: Color
@@ -98,7 +98,7 @@ fun HomeScreen(
     onRequestPermission: () -> Unit,
     onOpenPath: (String) -> Unit,
     onOpenCategory: (FileCategory) -> Unit,
-    onOpenCloud: () -> Unit,
+    onOpenCloud: (CloudProviderType?) -> Unit,
     onOpenSettings: () -> Unit,
     onLaunchScanner: () -> Unit,
     onOpenFile: (FileItem) -> Unit
@@ -110,12 +110,12 @@ fun HomeScreen(
 
     val quickAccessItems = remember {
         listOf(
-            QuickAccessItem("Downloads", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).absolutePath, Icons.Rounded.Download, ExpressiveCyan),
-            QuickAccessItem("Documents", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS).absolutePath, Icons.Rounded.Description, CatDocColor),
-            QuickAccessItem("Camera", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM).absolutePath, Icons.Rounded.CameraAlt, ExpressivePink),
-            QuickAccessItem("Screenshots", File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Screenshots").absolutePath, Icons.Rounded.Screenshot, ExpressiveViolet),
-            QuickAccessItem("Movies", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES).absolutePath, Icons.Rounded.Movie, ExpressiveAmber),
-            QuickAccessItem("Scans", File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "BindasScans").absolutePath, Icons.Rounded.DocumentScanner, ExpressiveEmerald)
+            QuickAccessItem("Downloads", "Saved downloads & APKs", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).absolutePath, Icons.Rounded.Download, ExpressiveCyan),
+            QuickAccessItem("Documents", "PDFs, Word, Excel & notes", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS).absolutePath, Icons.Rounded.Description, CatDocColor),
+            QuickAccessItem("Camera", "Photos & videos", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM).absolutePath, Icons.Rounded.CameraAlt, ExpressivePink),
+            QuickAccessItem("Screenshots", "Screen captures", File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Screenshots").absolutePath, Icons.Rounded.Screenshot, ExpressiveViolet),
+            QuickAccessItem("Movies", "Video library", Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES).absolutePath, Icons.Rounded.Movie, ExpressiveAmber),
+            QuickAccessItem("Scans", "Bindas document scans", File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "BindasScans").absolutePath, Icons.Rounded.DocumentScanner, ExpressiveEmerald)
         )
     }
 
@@ -133,7 +133,7 @@ fun HomeScreen(
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 115.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        // Clean Brand Header
+        // Brand Header
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -206,39 +206,6 @@ fun HomeScreen(
             }
         }
 
-        // Quick Access
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Quick Access", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(quickAccessItems) { qa ->
-                        LiquidGlassCard(
-                            shape = RoundedCornerShape(22.dp),
-                            tint = qa.color,
-                            onClick = { onOpenPath(qa.path) }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(30.dp)
-                                        .clip(CircleShape)
-                                        .background(qa.color.copy(alpha = 0.24f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(qa.icon, contentDescription = qa.title, tint = qa.color, modifier = Modifier.size(16.dp))
-                                }
-                                Text(qa.title, style = MaterialTheme.typography.labelLarge)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
         // Storages
         item {
             val ringColors = listOf(
@@ -263,7 +230,7 @@ fun HomeScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(18.dp)
                         ) {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(78.dp)) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.size(76.dp)) {
                                 Canvas(modifier = Modifier.fillMaxSize()) {
                                     drawArc(
                                         color = Color.White.copy(alpha = 0.14f),
@@ -314,47 +281,84 @@ fun HomeScreen(
             }
         }
 
-        // Cloud Drives
+        // Quick Access — List Style
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Cloud Drives", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    items(CloudProviderType.entries) { provider ->
-                        val accent = Color(provider.accentHex)
-                        val cfg = cloudStates[provider]
-                        val connected = cfg?.isConnected == true
-                        LiquidGlassCard(
-                            modifier = Modifier.width(158.dp),
-                            tint = accent,
-                            onClick = onOpenCloud
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Quick Access", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
+                quickAccessItems.forEach { qa ->
+                    LiquidGlassCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        tint = qa.color,
+                        onClick = { onOpenPath(qa.path) }
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(qa.color.copy(alpha = 0.22f)),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(40.dp)
-                                        .clip(CircleShape)
-                                        .background(accent.copy(alpha = 0.24f)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = if (connected) Icons.Rounded.CloudDone else Icons.Rounded.Cloud,
-                                        contentDescription = null,
-                                        tint = accent,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
+                                Icon(qa.icon, contentDescription = qa.title, tint = qa.color, modifier = Modifier.size(20.dp))
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(qa.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(qa.subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                        }
+                    }
+                }
+            }
+        }
+
+        // Cloud Drives — List Style
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Cloud Drives", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
+                CloudProviderType.entries.forEach { provider ->
+                    val accent = Color(provider.accentHex)
+                    val cfg = cloudStates[provider]
+                    val connected = cfg?.isConnected == true
+                    LiquidGlassCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        tint = accent,
+                        onClick = { onOpenCloud(provider) }
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(accent.copy(alpha = 0.22f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (connected) Icons.Rounded.CloudDone else Icons.Rounded.Cloud,
+                                    contentDescription = null,
+                                    tint = accent,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(provider.displayName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
-                                    if (connected) cfg?.email?.ifBlank { "Connected" } ?: "Connected" else "Tap to sign in",
+                                    text = if (connected) "Connected · Native Drive Browser" else "${provider.subtitle} · Tap to connect",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = if (connected) ExpressiveEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
+                            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
                         }
                     }
                 }
