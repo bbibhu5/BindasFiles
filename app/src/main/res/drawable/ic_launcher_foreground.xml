@@ -1,63 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-
-    <!-- Back Folder Tab -->
-    <path android:pathData="M24,36 C24,31.6 27.6,28 32,28 L46,28 C48.4,28 50.6,29.1 52,31 L55,35 L76,35 C80.4,35 84,38.6 84,43 L84,72 C84,76.4 80.4,80 76,80 L32,80 C27.6,80 24,76.4 24,72 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:startX="24"
-                android:startY="28"
-                android:endX="84"
-                android:endY="80"
-                android:type="linear">
-                <item android:offset="0.0" android:color="#FF38BDF8" />
-                <item android:offset="0.55" android:color="#FF6366F1" />
-                <item android:offset="1.0" android:color="#FFEC4899" />
-            </gradient>
-        </aapt:attr>
-    </path>
-
-    <!-- Liquid Glass Front Folder Flap -->
-    <path android:pathData="M24,45 C24,41.1 27.1,38 31,38 L77,38 C80.9,38 84,41.1 84,45 L84,72 C84,76.4 80.4,80 76,80 L32,80 C27.6,80 24,76.4 24,72 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:startX="24"
-                android:startY="38"
-                android:endX="84"
-                android:endY="80"
-                android:type="linear">
-                <item android:offset="0.0" android:color="#99FFFFFF" />
-                <item android:offset="0.35" android:color="#4D93C5FD" />
-                <item android:offset="1.0" android:color="#33818CF8" />
-            </gradient>
-        </aapt:attr>
-    </path>
-
-    <!-- Specular Top Glass Rim -->
+    <!-- Minimal Material 3 Expressive Tonal Folder Back -->
     <path
-        android:pathData="M31,39 L77,39 C80.3,39 83,41.7 83,45"
-        android:strokeWidth="1.2"
-        android:strokeColor="#CCFFFFFF"
-        android:fillColor="#00000000" />
-
-    <!-- Floating Glowing Cloud Emblem Centered on Folder -->
-    <path android:pathData="M43.5,68 L66.5,68 C71.2,68 75,64.2 75,59.5 C75,55.2 71.8,51.6 67.6,51.1 C66.3,45.8 61.5,42 55.8,42 C49.5,42 44.3,46.8 43.7,53 C39.4,53.4 36,57 36,61.4 C36,65.1 39.4,68 43.5,68 Z">
-        <aapt:attr name="android:fillColor">
-            <gradient
-                android:startX="36"
-                android:startY="42"
-                android:endX="75"
-                android:endY="68"
-                android:type="linear">
-                <item android:offset="0.0" android:color="#FFFFFFFF" />
-                <item android:offset="0.65" android:color="#FFE0F2FE" />
-                <item android:offset="1.0" android:color="#FFC7D2FE" />
-            </gradient>
-        </aapt:attr>
-    </path>
+        android:fillColor="#FF6750A4"
+        android:pathData="M26,37 C26,32.6 29.6,29 34,29 L46.5,29 C48.9,29 51.1,30.2 52.5,32.1 L55,35.5 L74,35.5 C78.4,35.5 82,39.1 82,43.5 L82,71 C82,75.4 78.4,79 74,79 L34,79 C29.6,79 26,75.4 26,71 Z" />
+    <!-- Expressive Pill Front Flap -->
+    <path
+        android:fillColor="#FFD0BCFF"
+        android:pathData="M26,45 C26,41.1 29.1,38 33,38 L75,38 C78.9,38 82,41.1 82,45 L82,71 C82,75.4 78.4,79 74,79 L34,79 C29.6,79 26,75.4 26,71 Z" />
+    <!-- Clean Minimal Cloud Silhouette -->
+    <path
+        android:fillColor="#FF21005D"
+        android:pathData="M45,67 L65,67 C69.1,67 72.5,63.6 72.5,59.5 C72.5,55.7 69.6,52.6 65.9,52.1 C64.7,47.5 60.5,44 55.5,44 C49.9,44 45.3,48.3 44.8,53.8 C41.1,54.2 38.2,57.3 38.2,61.1 C38.2,64.4 41.3,67 45,67 Z" />
 </vector>

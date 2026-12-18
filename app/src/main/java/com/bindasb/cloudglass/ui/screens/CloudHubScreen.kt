@@ -1,7 +1,10 @@
 package com.bindasb.cloudglass.ui.screens
 
-import android.content.Intent
-import android.net.Uri
+import android.annotation.SuppressLint
+import android.webkit.CookieManager
+import android.webkit.WebChromeClient
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -23,22 +26,20 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.CloudDone
-import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.LinkOff
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -48,21 +49,26 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.bindasb.cloudglass.data.cloud.CloudManager
 import com.bindasb.cloudglass.model.CloudAccountConfig
 import com.bindasb.cloudglass.model.CloudProviderType
 import com.bindasb.cloudglass.model.FileItem
-import com.bindasb.cloudglass.ui.components.FileIconBadge
-import com.bindasb.cloudglass.ui.theme.ExpressiveCyan
 import com.bindasb.cloudglass.ui.theme.ExpressiveEmerald
 import com.bindasb.cloudglass.ui.theme.LiquidGlassCard
 import kotlinx.coroutines.launch
-import java.io.File
 
+private fun cloudWebPortalUrl(provider: CloudProviderType): String = when (provider) {
+    CloudProviderType.GOOGLE_DRIVE -> "https://drive.google.com/drive/my-drive"
+    CloudProviderType.ONEDRIVE -> "https://onedrive.live.com"
+    CloudProviderType.DROPBOX -> "https://www.dropbox.com/home"
+    CloudProviderType.MEGA -> "https://mega.nz/fm"
+    CloudProviderType.WEBDAV -> ""
+}
+
+@SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun CloudHubScreen(
     onOpenDownloadedFile: (FileItem) -> Unit,
@@ -72,11 +78,10 @@ fun CloudHubScreen(
     val scope = rememberCoroutineScope()
 
     var accounts by remember { mutableStateOf<Map<CloudProviderType, CloudAccountConfig>>(emptyMap()) }
-    var activeProvider by remember { mutableStateOf<CloudProviderType?>(null) }
-    var folderStack by remember { mutableStateOf<List<String>>(emptyList()) }
-    var cloudFiles by remember { mutableStateOf<List<FileItem>>(emptyList()) }
-    var isLoading by remember { mutableStateOf(false) }
-    var loginDialogProvider by remember { mutableStateOf<CloudProviderType?>(null) }
+    var activeWebProvider by remember { mutableStateOf<CloudProviderType?>(null) }
+    var webViewRef by remember { mutableStateOf<WebView?>(null) }
+    var loadProgress by remember { mutableIntStateOf(0) }
+    var showWebDavDialog by remember { mutableStateOf(false) }
 
     fun refreshAccounts() {
         scope.launch {
@@ -86,25 +91,13 @@ fun CloudHubScreen(
         }
     }
 
-    fun loadCloudFolder(provider: CloudProviderType, folderId: String = "") {
-        scope.launch {
-            isLoading = true
-            CloudManager.listFiles(context, provider, folderId)
-                .onSuccess { cloudFiles = it }
-                .onFailure { onShowMessage(it.message ?: "Failed to load ${provider.displayName}") }
-            isLoading = false
-        }
-    }
-
-    BackHandler(enabled = activeProvider != null) {
-        if (folderStack.size > 1) {
-            val prev = folderStack.dropLast(1)
-            folderStack = prev
-            loadCloudFolder(activeProvider!!, prev.last())
+    BackHandler(enabled = activeWebProvider != null) {
+        val wv = webViewRef
+        if (wv != null && wv.canGoBack()) {
+            wv.goBack()
         } else {
-            activeProvider = null
-            folderStack = emptyList()
-            cloudFiles = emptyList()
+            activeWebProvider = null
+            webViewRef = null
         }
     }
 
@@ -115,10 +108,10 @@ fun CloudHubScreen(
             .fillMaxSize()
             .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
-        if (activeProvider == null) {
+        if (activeWebProvider == null) {
             Text("Cloud Drives", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.onBackground)
             Text(
-                "Sign in to Google Drive, OneDrive, Dropbox, MEGA & WebDAV",
+                "Sign in directly inside the built-in browser for Google Drive, OneDrive, Dropbox & MEGA",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -136,12 +129,21 @@ fun CloudHubScreen(
                         modifier = Modifier.fillMaxWidth(),
                         tint = accent,
                         onClick = {
-                            if (connected) {
-                                activeProvider = provider
-                                folderStack = listOf("")
-                                loadCloudFolder(provider, "")
+                            if (provider == CloudProviderType.WEBDAV) {
+                                showWebDavDialog = true
                             } else {
-                                loginDialogProvider = provider
+                                activeWebProvider = provider
+                                scope.launch {
+                                    CloudManager.saveAccount(
+                                        context,
+                                        CloudAccountConfig(
+                                            type = provider,
+                                            isConnected = true,
+                                            email = "Web Session Active"
+                                        )
+                                    )
+                                    refreshAccounts()
+                                }
                             }
                         }
                     ) {
@@ -166,9 +168,9 @@ fun CloudHubScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(provider.displayName, style = MaterialTheme.typography.titleLarge)
                                 Text(
-                                    text = if (connected) {
-                                        "Signed in · ${cfg?.email?.ifBlank { "Connected" }}"
-                                    } else provider.subtitle,
+                                    text = if (connected) "Connected · Tap to open drive"
+                                    else if (provider == CloudProviderType.WEBDAV) "Connect Nextcloud, Koofr, pCloud"
+                                    else "Sign in via built-in browser",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = if (connected) ExpressiveEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -179,6 +181,7 @@ fun CloudHubScreen(
                                 IconButton(onClick = {
                                     scope.launch {
                                         CloudManager.disconnectAccount(context, provider)
+                                        CookieManager.getInstance().removeAllCookies(null)
                                         refreshAccounts()
                                         onShowMessage("Signed out of ${provider.displayName}")
                                     }
@@ -191,159 +194,88 @@ fun CloudHubScreen(
                 }
             }
         } else {
-            val provider = activeProvider!!
+            val provider = activeWebProvider!!
             LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(10.dp),
+                    modifier = Modifier.fillMaxWidth().padding(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(onClick = {
-                        if (folderStack.size > 1) {
-                            val prev = folderStack.dropLast(1)
-                            folderStack = prev
-                            loadCloudFolder(provider, prev.last())
-                        } else {
-                            activeProvider = null
-                            folderStack = emptyList()
-                            cloudFiles = emptyList()
-                        }
+                        val wv = webViewRef
+                        if (wv != null && wv.canGoBack()) wv.goBack()
+                        else { activeWebProvider = null; webViewRef = null }
                     }) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
                     }
                     Text(provider.displayName, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            if (isLoading) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                }
-            } else {
-                LazyColumn(
-                    contentPadding = PaddingValues(bottom = 115.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    items(cloudFiles, key = { it.id }) { item ->
-                        LiquidGlassCard(
-                            modifier = Modifier.fillMaxWidth(),
-                            onClick = {
-                                if (item.isDirectory) {
-                                    folderStack = folderStack + item.path
-                                    loadCloudFolder(provider, item.path)
-                                } else {
-                                    scope.launch {
-                                        val cacheOut = File(context.cacheDir, "cloud_cache/${item.name}")
-                                        onShowMessage("Downloading ${item.name}...")
-                                        CloudManager.downloadFile(context, provider, item, cacheOut)
-                                            .onSuccess { localFile -> onOpenDownloadedFile(FileItem.fromLocalFile(localFile)) }
-                                            .onFailure { onShowMessage("Download failed: ${it.message}") }
-                                    }
-                                }
-                            }
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(13.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                FileIconBadge(item = item, size = 44.dp)
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(item.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(item.formattedSize, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                if (!item.isDirectory) {
-                                    Icon(Icons.Rounded.Download, contentDescription = "Open", tint = ExpressiveCyan)
-                                }
-                            }
-                        }
+                    IconButton(onClick = { webViewRef?.reload() }) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = "Reload")
                     }
                 }
             }
+            if (loadProgress in 1..99) {
+                LinearProgressIndicator(
+                    progress = { loadProgress / 100f },
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            AndroidView(
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        CookieManager.getInstance().setAcceptCookie(true)
+                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.databaseEnabled = true
+                        settings.userAgentString = settings.userAgentString.replace("; wv", "")
+                        webViewClient = WebViewClient()
+                        webChromeClient = object : WebChromeClient() {
+                            override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                                loadProgress = newProgress
+                            }
+                        }
+                        loadUrl(cloudWebPortalUrl(provider))
+                        webViewRef = this
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(bottom = 86.dp)
+                    .clip(RoundedCornerShape(24.dp))
+            )
         }
     }
 
-    loginDialogProvider?.let { provider ->
-        var email by remember(provider) { mutableStateOf(accounts[provider]?.email.orEmpty()) }
-        var password by remember(provider) { mutableStateOf(accounts[provider]?.password.orEmpty()) }
-        var serverUrl by remember(provider) { mutableStateOf(accounts[provider]?.endpointUrl.orEmpty()) }
-        var showPassword by remember { mutableStateOf(false) }
-
+    if (showWebDavDialog) {
+        var url by remember { mutableStateOf(accounts[CloudProviderType.WEBDAV]?.endpointUrl.orEmpty()) }
+        var user by remember { mutableStateOf(accounts[CloudProviderType.WEBDAV]?.email.orEmpty()) }
+        var pass by remember { mutableStateOf(accounts[CloudProviderType.WEBDAV]?.password.orEmpty()) }
         AlertDialog(
-            onDismissRequest = { loginDialogProvider = null },
-            title = { Text("Sign in to ${provider.displayName}") },
+            onDismissRequest = { showWebDavDialog = false },
+            title = { Text("Connect WebDAV / Nextcloud") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(provider.authHint, style = MaterialTheme.typography.bodyMedium)
-                    if (provider == CloudProviderType.WEBDAV) {
-                        OutlinedTextField(
-                            value = serverUrl,
-                            onValueChange = { serverUrl = it },
-                            label = { Text("Server URL (https://...)") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                    OutlinedTextField(
-                        value = email,
-                        onValueChange = { email = it },
-                        label = { Text("Email ID") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = { password = it },
-                        label = { Text("Password") },
-                        singleLine = true,
-                        visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                        trailingIcon = {
-                            IconButton(onClick = { showPassword = !showPassword }) {
-                                Icon(
-                                    imageVector = if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                    contentDescription = "Toggle password visibility"
-                                )
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (provider.oauthUrl.isNotBlank()) {
-                        OutlinedButton(
-                            onClick = {
-                                runCatching {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(provider.oauthUrl)))
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("Open ${provider.displayName} Web Sign-In")
-                        }
-                    }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text("Server URL") }, singleLine = true)
+                    OutlinedTextField(value = user, onValueChange = { user = it }, label = { Text("Username / Email") }, singleLine = true)
+                    OutlinedTextField(value = pass, onValueChange = { pass = it }, label = { Text("Password") }, singleLine = true)
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
-                    if (email.isBlank() || password.isBlank()) {
-                        onShowMessage("Please enter both Email ID and Password")
-                        return@TextButton
-                    }
                     scope.launch {
                         CloudManager.saveAccount(
                             context,
-                            CloudAccountConfig(
-                                type = provider,
-                                isConnected = true,
-                                email = email,
-                                password = password,
-                                endpointUrl = serverUrl
-                            )
+                            CloudAccountConfig(CloudProviderType.WEBDAV, true, user, pass, endpointUrl = url)
                         )
                         refreshAccounts()
-                        loginDialogProvider = null
-                        onShowMessage("Signed in to ${provider.displayName} as $email")
+                        showWebDavDialog = false
+                        onShowMessage("Saved WebDAV server")
                     }
-                }) { Text("Sign In") }
+                }) { Text("Connect") }
             },
-            dismissButton = { TextButton(onClick = { loginDialogProvider = null }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { showWebDavDialog = false }) { Text("Cancel") } }
         )
     }
 }

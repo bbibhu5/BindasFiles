@@ -81,6 +81,7 @@ import com.bindasb.cloudglass.ui.screens.FileBrowserScreen
 import com.bindasb.cloudglass.ui.screens.HomeScreen
 import com.bindasb.cloudglass.ui.screens.OfficeEditorScreen
 import com.bindasb.cloudglass.ui.screens.PdfViewerScreen
+import com.bindasb.cloudglass.ui.screens.ScanEditorScreen
 import com.bindasb.cloudglass.ui.screens.PhotoViewerScreen
 import com.bindasb.cloudglass.ui.screens.SettingsScreen
 import com.bindasb.cloudglass.ui.screens.VideoViewerScreen
@@ -107,6 +108,7 @@ private sealed class ActiveViewer {
     data class Code(val path: String) : ActiveViewer()
     data class Archive(val path: String) : ActiveViewer()
     data class Office(val path: String) : ActiveViewer()
+    data class ScanStudio(val uris: List<Uri>) : ActiveViewer()
 }
 
 class MainActivity : ComponentActivity() {
@@ -238,23 +240,9 @@ private fun BindasFilesRoot(
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
             val scanResult = GmsDocumentScanningResult.fromActivityResultIntent(result.data)
-            val pdfUri = scanResult?.pdf?.uri
-            if (pdfUri != null) {
-                val outDir = File(
-                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS),
-                    "BindasScans"
-                ).apply { mkdirs() }
-                val dest = File(outDir, "BindasScan_${System.currentTimeMillis()}.pdf")
-                runCatching {
-                    context.contentResolver.openInputStream(pdfUri)?.use { input ->
-                        dest.outputStream().use { output -> input.copyTo(output) }
-                    }
-                }.onSuccess {
-                    scope.launch { snackbarHostState.showSnackbar("Saved scan to ${dest.name}") }
-                    activeViewer = ActiveViewer.Pdf(dest.absolutePath)
-                }.onFailure {
-                    scope.launch { snackbarHostState.showSnackbar("Scan save error: ${it.message}") }
-                }
+            val pageUris = scanResult?.pages?.mapNotNull { it.imageUri }.orEmpty()
+            if (pageUris.isNotEmpty()) {
+                activeViewer = ActiveViewer.ScanStudio(pageUris)
             }
         }
     }
@@ -264,7 +252,7 @@ private fun BindasFilesRoot(
         val options = GmsDocumentScannerOptions.Builder()
             .setGalleryImportAllowed(true)
             .setPageLimit(25)
-            .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_PDF)
+            .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG, GmsDocumentScannerOptions.RESULT_FORMAT_PDF)
             .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
             .build()
         GmsDocumentScanning.getClient(options)
@@ -318,6 +306,12 @@ private fun BindasFilesRoot(
                         is ActiveViewer.Code -> CodeEditorScreen(viewer.path, onBack = { activeViewer = null }, onShowMessage = ::showMsg)
                         is ActiveViewer.Archive -> ArchiveViewerScreen(viewer.path, onBack = { activeViewer = null }, onShowMessage = ::showMsg)
                         is ActiveViewer.Office -> OfficeEditorScreen(viewer.path, onBack = { activeViewer = null }, onShowMessage = ::showMsg)
+                        is ActiveViewer.ScanStudio -> ScanEditorScreen(
+                            pageUris = viewer.uris,
+                            onBack = { activeViewer = null },
+                            onSavedPdf = { pdfPath -> activeViewer = ActiveViewer.Pdf(pdfPath) },
+                            onShowMessage = ::showMsg
+                        )
                     }
                 } else {
                     AnimatedContent(

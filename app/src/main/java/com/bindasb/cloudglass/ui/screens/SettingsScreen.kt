@@ -148,7 +148,7 @@ fun SettingsScreen(
             }
         }
 
-        // Liquid Glass & Corner Shape Sliders
+        // Frosted Glass & Corner Shape Sliders
         item {
             LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

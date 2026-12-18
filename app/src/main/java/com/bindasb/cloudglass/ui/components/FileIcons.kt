@@ -1,7 +1,13 @@
 package com.bindasb.cloudglass.ui.components
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,12 +30,16 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -50,6 +60,8 @@ import com.bindasb.cloudglass.ui.theme.ExpressiveEmerald
 import com.bindasb.cloudglass.ui.theme.ExpressiveIndigo
 import com.bindasb.cloudglass.ui.theme.ExpressivePink
 import com.bindasb.cloudglass.ui.theme.ExpressiveViolet
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 fun fileKindIcon(kind: FileKind): ImageVector = when (kind) {
     FileKind.FOLDER -> Icons.Rounded.Folder
@@ -102,15 +114,40 @@ fun fileKindGradient(kind: FileKind): List<Color> = when (kind) {
     FileKind.OTHER -> listOf(Color(0xFF64748B), Color(0xFF94A3B8))
 }
 
-/**
- * Material 3 Expressive dual-tone gradient icon badge with miniature extension pill.
- */
+private fun drawableToBitmap(drawable: Drawable): Bitmap {
+    if (drawable is BitmapDrawable && drawable.bitmap != null) return drawable.bitmap
+    val w = drawable.intrinsicWidth.coerceAtLeast(96)
+    val h = drawable.intrinsicHeight.coerceAtLeast(96)
+    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bmp)
+    drawable.setBounds(0, 0, canvas.width, canvas.height)
+    drawable.draw(canvas)
+    return bmp
+}
+
 @Composable
 fun FileIconBadge(
     item: FileItem,
     size: Dp = 48.dp,
     selected: Boolean = false
 ) {
+    val context = LocalContext.current
+    val apkBitmap = produceState<Bitmap?>(initialValue = null, key1 = item.path, key2 = item.kind) {
+        if (item.kind == FileKind.APK && item.cloudProviderId == null) {
+            value = withContext(Dispatchers.IO) {
+                runCatching {
+                    val pm = context.packageManager
+                    @Suppress("DEPRECATION")
+                    val info = pm.getPackageArchiveInfo(item.path, 0)
+                    val appInfo = info?.applicationInfo ?: return@runCatching null
+                    appInfo.sourceDir = item.path
+                    appInfo.publicSourceDir = item.path
+                    drawableToBitmap(appInfo.loadIcon(pm))
+                }.getOrNull()
+            }
+        }
+    }.value
+
     val grad = if (selected) listOf(ExpressiveCyan, ExpressiveIndigo) else fileKindGradient(item.kind)
     val extLabel = if (!item.isDirectory && item.extension.isNotBlank()) {
         item.extension.uppercase().take(4)
@@ -123,28 +160,37 @@ fun FileIconBadge(
             .background(Brush.linearGradient(grad.map { it.copy(alpha = 0.28f) })),
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            imageVector = if (selected) Icons.Rounded.CheckCircle else fileKindIcon(item.kind),
-            contentDescription = item.kind.name,
-            tint = grad.first(),
-            modifier = Modifier.size(size * 0.54f)
-        )
-        if (extLabel != null && !selected) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(3.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(grad.first().copy(alpha = 0.90f))
-                    .padding(horizontal = 4.dp, vertical = 1.dp)
-            ) {
-                Text(
-                    text = extLabel,
-                    fontSize = 7.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = Color.White,
-                    style = MaterialTheme.typography.labelSmall
-                )
+        if (apkBitmap != null && !selected) {
+            Image(
+                bitmap = apkBitmap.asImageBitmap(),
+                contentDescription = item.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp))
+            )
+        } else {
+            Icon(
+                imageVector = if (selected) Icons.Rounded.CheckCircle else fileKindIcon(item.kind),
+                contentDescription = item.kind.name,
+                tint = grad.first(),
+                modifier = Modifier.size(size * 0.54f)
+            )
+            if (extLabel != null && !selected) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(3.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(grad.first().copy(alpha = 0.92f))
+                        .padding(horizontal = 4.dp, vertical = 1.dp)
+                ) {
+                    Text(
+                        text = extLabel,
+                        fontSize = 7.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
             }
         }
     }

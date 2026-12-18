@@ -1,7 +1,9 @@
 package com.bindasb.cloudglass.ui.screens
 
+import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -24,13 +26,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SelectAll
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Sort
 import androidx.compose.material.icons.rounded.ViewList
 import androidx.compose.material3.AlertDialog
@@ -52,22 +61,25 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import com.bindasb.cloudglass.data.LocalFileRepository
 import com.bindasb.cloudglass.data.SortOrder
 import com.bindasb.cloudglass.data.archive.ArchiveEngine
 import com.bindasb.cloudglass.model.FileCategory
 import com.bindasb.cloudglass.model.FileItem
 import com.bindasb.cloudglass.ui.components.FileIconBadge
-import com.bindasb.cloudglass.ui.theme.ExpressiveCyan
 import com.bindasb.cloudglass.ui.theme.ExpressivePink
 import com.bindasb.cloudglass.ui.theme.LiquidGlassCard
 import com.bindasb.cloudglass.ui.theme.LocalAppearanceSettings
 import kotlinx.coroutines.launch
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -79,8 +91,10 @@ fun FileBrowserScreen(
     onOpenFile: (FileItem) -> Unit,
     onShowMessage: (String) -> Unit
 ) {
+    val context = LocalContext.current
     val settings = LocalAppearanceSettings.current
     val scope = rememberCoroutineScope()
+
     var currentPath by remember(initialPath) { mutableStateOf(initialPath) }
     var files by remember { mutableStateOf<List<FileItem>>(emptyList()) }
     var sortOrder by remember { mutableStateOf(SortOrder.NAME_ASC) }
@@ -88,11 +102,18 @@ fun FileBrowserScreen(
     var searchQuery by remember { mutableStateOf("") }
     var showSearch by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
+
     var selectedPaths by remember { mutableStateOf<Set<String>>(emptySet()) }
     var clipboardPaths by remember { mutableStateOf<List<String>>(emptyList()) }
+    var isMoveMode by remember { mutableStateOf(false) }
+
     var showNewDialog by remember { mutableStateOf(false) }
     var newItemName by remember { mutableStateOf("") }
     var creatingFolder by remember { mutableStateOf(true) }
+
+    var renameTarget by remember { mutableStateOf<FileItem?>(null) }
+    var renameText by remember { mutableStateOf("") }
+    var detailsTarget by remember { mutableStateOf<FileItem?>(null) }
 
     fun reload() {
         scope.launch {
@@ -104,8 +125,27 @@ fun FileBrowserScreen(
         }
     }
 
-    BackHandler(enabled = categoryFilter == null && currentPath != LocalFileRepository.rootStoragePath) {
-        File(currentPath).parentFile?.absolutePath?.let { currentPath = it }
+    fun shareFile(item: FileItem) {
+        if (item.isDirectory) {
+            onShowMessage("Compress folder to ZIP first to share")
+            return
+        }
+        runCatching {
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", File(item.path))
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "*/*"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(intent, "Share ${item.name}"))
+        }.onFailure { onShowMessage("Share failed: ${it.message}") }
+    }
+
+    BackHandler(enabled = selectedPaths.isNotEmpty() || (categoryFilter == null && currentPath != LocalFileRepository.rootStoragePath)) {
+        when {
+            selectedPaths.isNotEmpty() -> selectedPaths = emptySet()
+            else -> File(currentPath).parentFile?.absolutePath?.let { currentPath = it }
+        }
     }
 
     LaunchedEffect(currentPath, sortOrder, categoryFilter, searchQuery, settings.showHiddenFiles, hasStoragePermission) {
@@ -113,7 +153,12 @@ fun FileBrowserScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .animateContentSize()
+        ) {
             LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
@@ -134,7 +179,9 @@ fun FileBrowserScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = if (categoryFilter != null) "${files.size} items" else currentPath,
+                            text = if (selectedPaths.isNotEmpty()) "${selectedPaths.size} selected"
+                            else if (categoryFilter != null) "${files.size} items"
+                            else currentPath,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -172,22 +219,37 @@ fun FileBrowserScreen(
                 )
             }
 
+            // Full Action Toolbar (Select All, Copy, Move, Paste, ZIP, Delete, Close)
             AnimatedVisibility(visible = selectedPaths.isNotEmpty() || clipboardPaths.isNotEmpty()) {
                 LiquidGlassCard(
                     modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
                     tint = MaterialTheme.colorScheme.primary
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (selectedPaths.isNotEmpty()) {
                             IconButton(onClick = {
+                                selectedPaths = if (selectedPaths.size == files.size) emptySet()
+                                else files.map { it.path }.toSet()
+                            }) { Icon(Icons.Rounded.SelectAll, contentDescription = "Select All") }
+
+                            IconButton(onClick = {
                                 clipboardPaths = selectedPaths.toList()
+                                isMoveMode = false
                                 selectedPaths = emptySet()
-                                onShowMessage("Copied ${clipboardPaths.size} item(s)")
+                                onShowMessage("Copied ${clipboardPaths.size} item(s). Navigate & tap Paste.")
                             }) { Icon(Icons.Rounded.ContentCopy, contentDescription = "Copy") }
+
+                            IconButton(onClick = {
+                                clipboardPaths = selectedPaths.toList()
+                                isMoveMode = true
+                                selectedPaths = emptySet()
+                                onShowMessage("Cut ${clipboardPaths.size} item(s). Navigate & tap Paste.")
+                            }) { Icon(Icons.Rounded.ContentCut, contentDescription = "Move") }
+
                             IconButton(onClick = {
                                 val targets = selectedPaths.map { File(it) }
                                 val zipOut = File(currentPath, "archive_${System.currentTimeMillis()}.zip")
@@ -197,20 +259,34 @@ fun FileBrowserScreen(
                                         .onFailure { onShowMessage("ZIP error: ${it.message}") }
                                 }
                             }) { Icon(Icons.Rounded.FolderZip, contentDescription = "ZIP") }
+
                             IconButton(onClick = {
                                 scope.launch {
                                     LocalFileRepository.deleteFiles(selectedPaths.toList())
                                         .onSuccess { onShowMessage("Deleted $it item(s)"); selectedPaths = emptySet(); reload() }
                                 }
                             }) { Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = ExpressivePink) }
+
+                            IconButton(onClick = { selectedPaths = emptySet() }) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Clear")
+                            }
                         }
+
                         if (clipboardPaths.isNotEmpty() && categoryFilter == null) {
-                            IconButton(onClick = {
+                            TextButton(onClick = {
                                 scope.launch {
-                                    LocalFileRepository.copyFiles(clipboardPaths, currentPath)
-                                        .onSuccess { onShowMessage("Pasted $it item(s)"); clipboardPaths = emptyList(); reload() }
+                                    val res = if (isMoveMode) LocalFileRepository.moveFiles(clipboardPaths, currentPath)
+                                    else LocalFileRepository.copyFiles(clipboardPaths, currentPath)
+                                    res.onSuccess {
+                                        onShowMessage("${if (isMoveMode) "Moved" else "Copied"} $it item(s)")
+                                        clipboardPaths = emptyList()
+                                        reload()
+                                    }.onFailure { onShowMessage("Paste failed: ${it.message}") }
                                 }
-                            }) { Icon(Icons.Rounded.ContentPaste, contentDescription = "Paste") }
+                            }) {
+                                Icon(Icons.Rounded.ContentPaste, contentDescription = "Paste")
+                                Text(if (isMoveMode) " Move Here" else " Paste Here")
+                            }
                         }
                     }
                 }
@@ -241,10 +317,12 @@ fun FileBrowserScreen(
                     items(files, key = { it.id }) { item ->
                         val selected = selectedPaths.contains(item.path)
                         LiquidGlassCard(
-                            modifier = Modifier.combinedClickable(
-                                onClick = { handleTap(item) },
-                                onLongClick = { handleLongPress(item) }
-                            ),
+                            modifier = Modifier
+                                .animateItem()
+                                .combinedClickable(
+                                    onClick = { handleTap(item) },
+                                    onLongClick = { handleLongPress(item) }
+                                ),
                             tint = if (selected) MaterialTheme.colorScheme.primary else null
                         ) {
                             Column(
@@ -260,11 +338,7 @@ fun FileBrowserScreen(
                                     textAlign = TextAlign.Center,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Text(
-                                    item.formattedSize,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Text(item.formattedSize, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -277,8 +351,10 @@ fun FileBrowserScreen(
                 ) {
                     items(files, key = { it.id }) { item ->
                         val selected = selectedPaths.contains(item.path)
+                        var menuOpen by remember { mutableStateOf(false) }
                         LiquidGlassCard(
                             modifier = Modifier
+                                .animateItem()
                                 .fillMaxWidth()
                                 .combinedClickable(
                                     onClick = { handleTap(item) },
@@ -287,7 +363,7 @@ fun FileBrowserScreen(
                             tint = if (selected) MaterialTheme.colorScheme.primary else null
                         ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth().padding(13.dp),
+                                modifier = Modifier.fillMaxWidth().padding(start = 13.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
@@ -299,6 +375,62 @@ fun FileBrowserScreen(
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                }
+                                Box {
+                                    IconButton(onClick = { menuOpen = true }) {
+                                        Icon(Icons.Rounded.MoreVert, contentDescription = "More options")
+                                    }
+                                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                        DropdownMenuItem(
+                                            text = { Text("Copy") },
+                                            leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) },
+                                            onClick = { clipboardPaths = listOf(item.path); isMoveMode = false; menuOpen = false; onShowMessage("Copied ${item.name}") }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Move") },
+                                            leadingIcon = { Icon(Icons.Rounded.ContentCut, null) },
+                                            onClick = { clipboardPaths = listOf(item.path); isMoveMode = true; menuOpen = false; onShowMessage("Cut ${item.name}") }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Rename") },
+                                            leadingIcon = { Icon(Icons.Rounded.DriveFileRenameOutline, null) },
+                                            onClick = { renameTarget = item; renameText = item.name; menuOpen = false }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Compress ZIP") },
+                                            leadingIcon = { Icon(Icons.Rounded.FolderZip, null) },
+                                            onClick = {
+                                                menuOpen = false
+                                                scope.launch {
+                                                    val out = File(File(item.path).parentFile, "${item.name}.zip")
+                                                    ArchiveEngine.createZip(listOf(File(item.path)), out)
+                                                        .onSuccess { onShowMessage("Created ${it.name}"); reload() }
+                                                        .onFailure { onShowMessage("ZIP error: ${it.message}") }
+                                                }
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Share") },
+                                            leadingIcon = { Icon(Icons.Rounded.Share, null) },
+                                            onClick = { menuOpen = false; shareFile(item) }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Properties") },
+                                            leadingIcon = { Icon(Icons.Rounded.Info, null) },
+                                            onClick = { menuOpen = false; detailsTarget = item }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Delete", color = ExpressivePink) },
+                                            leadingIcon = { Icon(Icons.Rounded.Delete, null, tint = ExpressivePink) },
+                                            onClick = {
+                                                menuOpen = false
+                                                scope.launch {
+                                                    LocalFileRepository.deleteFiles(listOf(item.path))
+                                                        .onSuccess { onShowMessage("Deleted ${item.name}"); reload() }
+                                                }
+                                            }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -355,6 +487,44 @@ fun FileBrowserScreen(
                 }) { Text("Create") }
             },
             dismissButton = { TextButton(onClick = { showNewDialog = false }) { Text("Cancel") } }
+        )
+    }
+
+    renameTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { renameTarget = null },
+            title = { Text("Rename") },
+            text = { OutlinedTextField(value = renameText, onValueChange = { renameText = it }, singleLine = true) },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        LocalFileRepository.renameFile(target.path, renameText)
+                            .onSuccess { onShowMessage("Renamed to ${it.name}"); reload() }
+                            .onFailure { onShowMessage("Rename failed: ${it.message}") }
+                        renameTarget = null
+                    }
+                }) { Text("Rename") }
+            },
+            dismissButton = { TextButton(onClick = { renameTarget = null }) { Text("Cancel") } }
+        )
+    }
+
+    detailsTarget?.let { target ->
+        val dateStr = remember(target) {
+            SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.getDefault()).format(Date(target.lastModified))
+        }
+        AlertDialog(
+            onDismissRequest = { detailsTarget = null },
+            title = { Text(target.name) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Type: ${target.kind.name}")
+                    Text("Size: ${target.formattedSize}")
+                    Text("Modified: $dateStr")
+                    Text("Path: ${target.path}", style = MaterialTheme.typography.bodyMedium)
+                }
+            },
+            confirmButton = { TextButton(onClick = { detailsTarget = null }) { Text("Close") } }
         )
     }
 }
