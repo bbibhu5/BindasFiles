@@ -1,9 +1,15 @@
 package com.bindasb.cloudglass.ui.screens
 
+import android.accounts.Account
+import android.accounts.AccountManager
+import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Environment
+import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -28,6 +34,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
@@ -39,7 +46,9 @@ import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.LinkOff
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.OpenInBrowser
@@ -48,6 +57,8 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.ViewList
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -71,6 +82,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -84,7 +96,11 @@ import com.bindasb.cloudglass.ui.theme.ExpressiveCyan
 import com.bindasb.cloudglass.ui.theme.ExpressiveEmerald
 import com.bindasb.cloudglass.ui.theme.ExpressivePink
 import com.bindasb.cloudglass.ui.theme.LiquidGlassCard
+import com.google.android.gms.auth.GoogleAuthUtil
+import com.google.android.gms.auth.UserRecoverableAuthException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -100,6 +116,10 @@ fun CloudHubScreen(
     var accounts by remember { mutableStateOf<Map<CloudProviderType, CloudAccountConfig>>(emptyMap()) }
     var activeProvider by remember { mutableStateOf<CloudProviderType?>(null) }
     var connectDialogProvider by remember { mutableStateOf<CloudProviderType?>(null) }
+
+    var detectedEmail by remember { mutableStateOf<String?>(null) }
+    var authStatusMessage by remember { mutableStateOf<String?>(null) }
+    var pendingGoogleAccount by remember { mutableStateOf<Account?>(null) }
 
     var folderStack by remember { mutableStateOf<List<Pair<String, String>>>(listOf("" to "Root")) }
     var files by remember { mutableStateOf<List<FileItem>>(emptyList()) }
@@ -144,7 +164,114 @@ fun CloudHubScreen(
             searchQuery = ""
             loadCloudFolder(provider, "")
         } else {
+            detectedEmail = map[provider]?.email?.ifBlank { null }
+            authStatusMessage = null
             connectDialogProvider = provider
+        }
+    }
+
+    // Native Google OAuth Consent Launcher
+    val googleConsentLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        val acc = pendingGoogleAccount ?: return@rememberLauncherForActivityResult
+        if (res.resultCode == Activity.RESULT_OK) {
+            scope.launch {
+                val tokenResult = withContext(Dispatchers.IO) {
+                    runCatching {
+                        GoogleAuthUtil.getToken(context, acc, "oauth2:https://www.googleapis.com/auth/drive")
+                    }
+                }
+                tokenResult.onSuccess { token ->
+                    CloudManager.saveAccount(
+                        context,
+                        CloudAccountConfig(CloudProviderType.GOOGLE_DRIVE, true, email = acc.name, accessToken = token)
+                    )
+                    connectDialogProvider = null
+                    refreshAccounts { map -> openProvider(CloudProviderType.GOOGLE_DRIVE, map) }
+                    onShowMessage("Signed in as ${acc.name}")
+                }.onFailure { err ->
+                    authStatusMessage = "Detected ${acc.name}. Google Play Services requires a registered OAuth Client ID for direct token minting (${err.localizedMessage ?: "unregistered build"}). Use 'Open Phone Drive Picker' or paste a token below."
+                }
+            }
+        }
+    }
+
+    // Android Native System Account Picker (Detects Google, Microsoft, Dropbox accounts already on the phone!)
+    val accountPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val provider = connectDialogProvider ?: return@rememberLauncherForActivityResult
+        if (result.resultCode == Activity.RESULT_OK) {
+            val email = result.data?.getStringExtra(AccountManager.KEY_ACCOUNT_NAME).orEmpty()
+            val accType = result.data?.getStringExtra(AccountManager.KEY_ACCOUNT_TYPE).orEmpty()
+            if (email.isNotBlank()) {
+                detectedEmail = email
+                if (provider == CloudProviderType.GOOGLE_DRIVE) {
+                    val account = Account(email, accType.ifBlank { "com.google" })
+                    pendingGoogleAccount = account
+                    authStatusMessage = "Signing in as $email..."
+                    scope.launch {
+                        val tokenRes = withContext(Dispatchers.IO) {
+                            runCatching {
+                                GoogleAuthUtil.getToken(context, account, "oauth2:https://www.googleapis.com/auth/drive")
+                            }
+                        }
+                        tokenRes.onSuccess { token ->
+                            CloudManager.saveAccount(
+                                context,
+                                CloudAccountConfig(provider, true, email = email, accessToken = token)
+                            )
+                            connectDialogProvider = null
+                            refreshAccounts { map -> openProvider(provider, map) }
+                            onShowMessage("Signed in to Google Drive as $email")
+                        }.onFailure { err ->
+                            if (err is UserRecoverableAuthException && err.intent != null) {
+                                googleConsentLauncher.launch(err.intent!!)
+                            } else {
+                                authStatusMessage = "Detected $email on your phone. Direct Drive API sign-in requires Google Cloud OAuth verification for this APK. Tap 'Browse Phone Drive Files' below for instant zero-token access, or paste an OAuth token."
+                            }
+                        }
+                    }
+                } else {
+                    authStatusMessage = "Detected $email on your phone! Tap 'Browse Phone Cloud Files' below to access files directly, or paste your API token under Advanced."
+                }
+            }
+        }
+    }
+
+    // Android System Cloud Document Picker (Instant Zero-Token Access to Phone's Google Drive / OneDrive / Dropbox!)
+    val systemCloudPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            scope.launch {
+                val imported = withContext(Dispatchers.IO) {
+                    val outDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "BindasCloud")
+                    outDir.mkdirs()
+                    uris.mapNotNull { uri ->
+                        runCatching {
+                            var name = "cloud_file_${System.currentTimeMillis()}"
+                            context.contentResolver.query(uri, null, null, null, null)?.use { c ->
+                                val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                                if (idx >= 0 && c.moveToFirst()) name = c.getString(idx) ?: name
+                            }
+                            val dest = File(outDir, name)
+                            context.contentResolver.openInputStream(uri)?.use { input ->
+                                dest.outputStream().use { output -> input.copyTo(output) }
+                            }
+                            dest
+                        }.getOrNull()
+                    }
+                }
+                connectDialogProvider = null
+                if (imported.size == 1) {
+                    onShowMessage("Imported ${imported.first().name} to Downloads/BindasCloud")
+                    onOpenDownloadedFile(FileItem.fromLocalFile(imported.first()))
+                } else if (imported.isNotEmpty()) {
+                    onShowMessage("Imported ${imported.size} cloud files to Downloads/BindasCloud")
+                }
+            }
         }
     }
 
@@ -181,14 +308,14 @@ fun CloudHubScreen(
             if (activeProvider == null) {
                 Text("Cloud Drives", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.onBackground)
                 Text(
-                    "100% Native Cloud File Browser · Copy & Move between Storages",
+                    "Sign in with your phone accounts or browse cloud files natively",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(14.dp))
 
                 LazyColumn(
-                    contentPadding = PaddingValues(bottom = 115.dp),
+                    contentPadding = PaddingValues(bottom = 124.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(CloudProviderType.entries) { provider ->
@@ -221,7 +348,8 @@ fun CloudHubScreen(
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(provider.displayName, style = MaterialTheme.typography.titleMedium)
                                     Text(
-                                        text = if (connected) "Connected · Tap to browse natively" else provider.subtitle,
+                                        text = if (connected) (cfg?.email?.ifBlank { "Connected · Native Drive Browser" } ?: "Connected")
+                                        else provider.subtitle,
                                         style = MaterialTheme.typography.labelSmall,
                                         color = if (connected) ExpressiveEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,
@@ -233,14 +361,48 @@ fun CloudHubScreen(
                                         scope.launch {
                                             CloudManager.disconnectAccount(context, provider)
                                             refreshAccounts()
-                                            onShowMessage("Disconnected ${provider.displayName}")
+                                            onShowMessage("Signed out of ${provider.displayName}")
                                         }
                                     }) {
-                                        Icon(Icons.Rounded.LinkOff, contentDescription = "Disconnect")
+                                        Icon(Icons.Rounded.LinkOff, contentDescription = "Sign out")
                                     }
                                 } else {
                                     Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
+                            }
+                        }
+                    }
+
+                    // Direct Phone Cloud Picker Card (works immediately with Google Drive / OneDrive / Dropbox apps!)
+                    item {
+                        LiquidGlassCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            tint = ExpressiveCyan,
+                            onClick = { systemCloudPickerLauncher.launch(arrayOf("*/*")) }
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(ExpressiveCyan.copy(alpha = 0.22f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = ExpressiveCyan)
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("Import from Phone's Cloud Drives", style = MaterialTheme.typography.titleMedium)
+                                    Text(
+                                        "Pick files from signed-in Google Drive, OneDrive & Dropbox instantly",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -254,7 +416,6 @@ fun CloudHubScreen(
                     else files.filter { it.name.contains(searchQuery, ignoreCase = true) }
                 }
 
-                // Native Top Bar (matches FileBrowserScreen)
                 LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
@@ -303,7 +464,6 @@ fun CloudHubScreen(
                     )
                 }
 
-                // Native Selection & Cross-Storage Paste Toolbar
                 AnimatedVisibility(visible = selectedIds.isNotEmpty() || TransferClipboard.hasItems) {
                     LiquidGlassCard(
                         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
@@ -389,10 +549,10 @@ fun CloudHubScreen(
                             modifier = Modifier.padding(18.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text("Connection Needed", style = MaterialTheme.typography.titleMedium)
+                            Text("Sign-In Needed", style = MaterialTheme.typography.titleMedium)
                             Text(errorMsg!!, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                TextButton(onClick = { connectDialogProvider = provider }) { Text("Update Credentials / Token") }
+                                TextButton(onClick = { connectDialogProvider = provider }) { Text("Sign In Again") }
                                 TextButton(onClick = { loadCloudFolder(provider, currentFolderId) }) { Text("Retry") }
                             }
                         }
@@ -429,7 +589,7 @@ fun CloudHubScreen(
                     if (isGrid) {
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(3),
-                            contentPadding = PaddingValues(bottom = 115.dp),
+                            contentPadding = PaddingValues(bottom = 124.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.fillMaxSize()
@@ -457,7 +617,7 @@ fun CloudHubScreen(
                         }
                     } else {
                         LazyColumn(
-                            contentPadding = PaddingValues(bottom = 115.dp),
+                            contentPadding = PaddingValues(bottom = 124.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier.fillMaxSize()
                         ) {
@@ -498,7 +658,7 @@ fun CloudHubScreen(
                                                     onClick = {
                                                         menuOpen = false
                                                         TransferClipboard.setCloud(listOf(item), provider, move = false)
-                                                        onShowMessage("Copied ${item.name}. Navigate to destination & tap Paste.")
+                                                        onShowMessage("Copied ${item.name}. Open destination & tap Paste.")
                                                     }
                                                 )
                                                 DropdownMenuItem(
@@ -507,7 +667,7 @@ fun CloudHubScreen(
                                                     onClick = {
                                                         menuOpen = false
                                                         TransferClipboard.setCloud(listOf(item), provider, move = true)
-                                                        onShowMessage("Cut ${item.name}. Navigate to destination & tap Move Here.")
+                                                        onShowMessage("Cut ${item.name}. Open destination & tap Move Here.")
                                                     }
                                                 )
                                                 if (!item.isDirectory) {
@@ -550,16 +710,18 @@ fun CloudHubScreen(
                 shape = CircleShape,
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = 104.dp)
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = 114.dp)
             ) {
                 Icon(Icons.Rounded.Add, contentDescription = "New Folder")
             }
         }
     }
 
-    // Native Connect Dialog (OAuth Token or WebDAV credentials)
+    // Modern Google / Microsoft / Dropbox Style Sign-In Menu with On-Device Account Detection!
     connectDialogProvider?.let { provider ->
         val existing = accounts[provider]
+        val accent = Color(provider.accentHex)
+        var showManualToken by remember(provider) { mutableStateOf(false) }
         var tokenInput by remember(provider) { mutableStateOf(existing?.accessToken.orEmpty()) }
         var urlInput by remember(provider) { mutableStateOf(existing?.endpointUrl.orEmpty()) }
         var userInput by remember(provider) { mutableStateOf(existing?.email.orEmpty()) }
@@ -567,53 +729,158 @@ fun CloudHubScreen(
 
         AlertDialog(
             onDismissRequest = { connectDialogProvider = null },
-            title = { Text("Connect ${provider.displayName}") },
+            shape = RoundedCornerShape(28.dp),
+            icon = {
+                Box(
+                    modifier = Modifier
+                        .size(52.dp)
+                        .clip(CircleShape)
+                        .background(accent.copy(alpha = 0.2f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.AccountCircle, contentDescription = null, tint = accent, modifier = Modifier.size(30.dp))
+                }
+            },
+            title = {
+                Text(
+                    text = when (provider) {
+                        CloudProviderType.GOOGLE_DRIVE -> "Sign in with Google"
+                        CloudProviderType.ONEDRIVE -> "Sign in with Microsoft"
+                        CloudProviderType.DROPBOX -> "Sign in with Dropbox"
+                        CloudProviderType.WEBDAV -> "Connect WebDAV Server"
+                        CloudProviderType.MEGA -> "Sign in to MEGA"
+                    },
+                    textAlign = TextAlign.Center
+                )
+            },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(provider.authHint, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     if (provider == CloudProviderType.WEBDAV) {
-                        OutlinedTextField(value = urlInput, onValueChange = { urlInput = it }, label = { Text("WebDAV Server URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = urlInput, onValueChange = { urlInput = it }, label = { Text("Server URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(value = userInput, onValueChange = { userInput = it }, label = { Text("Username / Email") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         OutlinedTextField(value = passInput, onValueChange = { passInput = it }, label = { Text("Password") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     } else {
-                        if (provider.oauthUrl.isNotBlank()) {
-                            OutlinedButton(
-                                onClick = {
-                                    runCatching {
-                                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(provider.oauthUrl)))
-                                    }
+                        Text(
+                            text = "Detect accounts signed in on this phone to connect ${provider.displayName}.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        // Primary Google / Microsoft / Dropbox Account Picker Button
+                        Button(
+                            onClick = {
+                                val allowTypes = when (provider) {
+                                    CloudProviderType.GOOGLE_DRIVE -> arrayOf("com.google")
+                                    CloudProviderType.ONEDRIVE -> arrayOf("com.microsoft.workaccount", "com.osp.app.signin", "com.microsoft.msa", "com.microsoft.onedrive")
+                                    CloudProviderType.DROPBOX -> arrayOf("com.dropbox.android.account")
+                                    else -> null
+                                }
+                                val intent = AccountManager.newChooseAccountIntent(
+                                    null,
+                                    null,
+                                    allowTypes,
+                                    "Choose your ${provider.displayName} account",
+                                    null,
+                                    null,
+                                    null
+                                )
+                                accountPickerLauncher.launch(intent)
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = Color.White),
+                            shape = RoundedCornerShape(18.dp),
+                            modifier = Modifier.fillMaxWidth().height(50.dp)
+                        ) {
+                            Icon(Icons.Rounded.AccountCircle, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Text(
+                                text = when (provider) {
+                                    CloudProviderType.GOOGLE_DRIVE -> "  Continue with Google"
+                                    CloudProviderType.ONEDRIVE -> "  Continue with Microsoft"
+                                    CloudProviderType.DROPBOX -> "  Continue with Dropbox"
+                                    else -> "  Detect Phone Account"
                                 },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Icon(Icons.Rounded.OpenInBrowser, contentDescription = null)
-                                Text("  Get Access Token in Browser")
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+
+                        // Instant Zero-Token System Cloud File Picker
+                        OutlinedButton(
+                            onClick = { systemCloudPickerLauncher.launch(arrayOf("*/*")) },
+                            shape = RoundedCornerShape(18.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text("  Browse Phone's Cloud Files")
+                        }
+
+                        if (detectedEmail != null) {
+                            Text(
+                                text = "Detected account: $detectedEmail",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = ExpressiveEmerald
+                            )
+                        }
+
+                        if (authStatusMessage != null) {
+                            Text(
+                                text = authStatusMessage!!,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        // Collapsible Manual Token Fallback
+                        TextButton(
+                            onClick = { showManualToken = !showManualToken },
+                            modifier = Modifier.align(Alignment.Start)
+                        ) {
+                            Icon(Icons.Rounded.Key, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Text(if (showManualToken) "  Hide Advanced Token" else "  Use Access Token (Advanced)")
+                        }
+
+                        AnimatedVisibility(visible = showManualToken) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (provider.oauthUrl.isNotBlank()) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            runCatching {
+                                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(provider.oauthUrl)))
+                                            }
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Icon(Icons.Rounded.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Text("  Open Token Page in Chrome")
+                                    }
+                                }
+                                OutlinedTextField(
+                                    value = tokenInput,
+                                    onValueChange = { tokenInput = it },
+                                    label = { Text("Access Token / Session ID") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                             }
                         }
-                        OutlinedTextField(
-                            value = tokenInput,
-                            onValueChange = { tokenInput = it },
-                            label = { Text("Access Token / Session ID") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    scope.launch {
-                        val cfg = if (provider == CloudProviderType.WEBDAV) {
-                            CloudAccountConfig(provider, true, email = userInput, password = passInput, endpointUrl = urlInput)
-                        } else {
-                            CloudAccountConfig(provider, true, accessToken = tokenInput)
+                if (provider == CloudProviderType.WEBDAV || showManualToken) {
+                    TextButton(onClick = {
+                        scope.launch {
+                            val cfg = if (provider == CloudProviderType.WEBDAV) {
+                                CloudAccountConfig(provider, true, email = userInput, password = passInput, endpointUrl = urlInput)
+                            } else {
+                                CloudAccountConfig(provider, true, email = detectedEmail.orEmpty(), accessToken = tokenInput)
+                            }
+                            CloudManager.saveAccount(context, cfg)
+                            connectDialogProvider = null
+                            refreshAccounts { map -> openProvider(provider, map) }
                         }
-                        CloudManager.saveAccount(context, cfg)
-                        connectDialogProvider = null
-                        refreshAccounts { map -> openProvider(provider, map) }
-                    }
-                }) { Text("Connect") }
+                    }) { Text("Connect") }
+                }
             },
-            dismissButton = { TextButton(onClick = { connectDialogProvider = null }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { connectDialogProvider = null }) { Text("Close") } }
         )
     }
 

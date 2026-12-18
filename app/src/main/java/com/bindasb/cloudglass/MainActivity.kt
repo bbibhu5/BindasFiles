@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -59,7 +60,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -365,54 +368,97 @@ private fun BindasFilesRoot(
                 }
             }
 
-            // Floating Bottom Navigation Bar (anchored cleanly at Alignment.BottomCenter of outer Box!)
+            // Bigger Frosted Blurred Floating Bottom Dock
             if (activeViewer == null) {
-                LiquidGlassCard(
+                Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 12.dp),
-                    shape = RoundedCornerShape(36.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.Transparent,
+                                    MaterialTheme.colorScheme.background.copy(alpha = 0.78f)
+                                )
+                            )
+                        )
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
                 ) {
-                    Row(
+                    val dockShape = RoundedCornerShape(36.dp)
+                    val dockTint = MaterialTheme.colorScheme.surfaceContainerHigh
+                    Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
+                            .height(74.dp)
+                            .clip(dockShape)
                     ) {
-                        MainTab.entries.forEach { tab ->
-                            val active = selectedTab == tab
-                            Row(
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else Color.Transparent)
-                                    .clickable {
-                                        if (tab == MainTab.FILES) {
-                                            activeCategory = null
-                                            activeBrowserPath = LocalFileRepository.rootStoragePath
-                                        }
-                                        if (tab == MainTab.CLOUD) {
-                                            activeCloudProvider = null
-                                        }
-                                        selectedTab = tab
-                                    }
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = tab.icon,
-                                    contentDescription = tab.label,
-                                    tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                                if (active) {
-                                    Text(
-                                        text = tab.label,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.primary
+                        // Blurred frosted dock backing (Android 12+ real blur, smooth frosted fallback below)
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            dockTint.copy(alpha = 0.88f),
+                                            MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
+                                        )
                                     )
+                                )
+                                .blur(28.dp)
+                        )
+                        // Subtle top glass sheen
+                        Box(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            Color.White.copy(alpha = 0.09f),
+                                            Color.Transparent
+                                        )
+                                    )
+                                )
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            MainTab.entries.forEach { tab ->
+                                val active = selectedTab == tab
+                                Row(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.24f) else Color.Transparent)
+                                        .clickable {
+                                            if (tab == MainTab.FILES) {
+                                                activeCategory = null
+                                                activeBrowserPath = LocalFileRepository.rootStoragePath
+                                            }
+                                            if (tab == MainTab.CLOUD) {
+                                                activeCloudProvider = null
+                                            }
+                                            selectedTab = tab
+                                        }
+                                        .padding(horizontal = 18.dp, vertical = 13.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = tab.icon,
+                                        contentDescription = tab.label,
+                                        tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(26.dp)
+                                    )
+                                    if (active) {
+                                        Text(
+                                            text = tab.label,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -424,7 +470,7 @@ private fun BindasFilesRoot(
                 hostState = snackbarHostState,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 92.dp)
+                    .padding(bottom = 104.dp)
             )
         }
     }
