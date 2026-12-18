@@ -25,8 +25,6 @@ import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Cloud
-import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.DocumentScanner
@@ -63,9 +61,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.bindasb.cloudglass.data.LocalFileRepository
-import com.bindasb.cloudglass.data.cloud.CloudManager
-import com.bindasb.cloudglass.model.CloudAccountConfig
-import com.bindasb.cloudglass.model.CloudProviderType
 import com.bindasb.cloudglass.model.FileCategory
 import com.bindasb.cloudglass.model.FileItem
 import com.bindasb.cloudglass.ui.components.FileIconBadge
@@ -98,7 +93,6 @@ fun HomeScreen(
     onRequestPermission: () -> Unit,
     onOpenPath: (String) -> Unit,
     onOpenCategory: (FileCategory) -> Unit,
-    onOpenCloud: (CloudProviderType?) -> Unit,
     onOpenSettings: () -> Unit,
     onLaunchScanner: () -> Unit,
     onOpenFile: (FileItem) -> Unit
@@ -106,7 +100,6 @@ fun HomeScreen(
     val context = LocalContext.current
     val volumes = remember { LocalFileRepository.getStorageVolumes(context) }
     var recentFiles by remember { mutableStateOf<List<FileItem>>(emptyList()) }
-    var cloudStates by remember { mutableStateOf<Map<CloudProviderType, CloudAccountConfig>>(emptyMap()) }
 
     val quickAccessItems = remember {
         listOf(
@@ -123,14 +116,11 @@ fun HomeScreen(
         if (hasStoragePermission) {
             recentFiles = LocalFileRepository.getRecentFiles(12)
         }
-        val map = mutableMapOf<CloudProviderType, CloudAccountConfig>()
-        CloudProviderType.entries.forEach { map[it] = CloudManager.getAccount(context, it) }
-        cloudStates = map
     }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 115.dp),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 124.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         // Brand Header
@@ -147,7 +137,7 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = "Local & Cloud File Manager",
+                        text = "All-in-One Android File Manager",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -206,7 +196,7 @@ fun HomeScreen(
             }
         }
 
-        // Storages
+        // Storages (Internal Storage, SD Card, USB OTG)
         item {
             val ringColors = listOf(
                 MaterialTheme.colorScheme.primary,
@@ -308,55 +298,6 @@ fun HomeScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(qa.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(qa.subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
-                        }
-                    }
-                }
-            }
-        }
-
-        // Cloud Drives — List Style
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Cloud Drives", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
-                CloudProviderType.entries.forEach { provider ->
-                    val accent = Color(provider.accentHex)
-                    val cfg = cloudStates[provider]
-                    val connected = cfg?.isConnected == true
-                    LiquidGlassCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        tint = accent,
-                        onClick = { onOpenCloud(provider) }
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(accent.copy(alpha = 0.22f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = if (connected) Icons.Rounded.CloudDone else Icons.Rounded.Cloud,
-                                    contentDescription = null,
-                                    tint = accent,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(provider.displayName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(
-                                    text = if (connected) "Connected · Native Drive Browser" else "${provider.subtitle} · Tap to connect",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (connected) ExpressiveEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
                             }
                             Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
                         }

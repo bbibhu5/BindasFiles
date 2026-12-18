@@ -54,8 +54,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.bindasb.cloudglass.data.cloud.CloudManager
-import com.bindasb.cloudglass.model.CloudProviderType
 import com.bindasb.cloudglass.ui.theme.ExpressiveCyan
 import com.bindasb.cloudglass.ui.theme.LiquidGlassCard
 import kotlinx.coroutines.Dispatchers
@@ -149,7 +147,6 @@ fun ScanEditorScreen(
     var cropFraction by remember { mutableFloatStateOf(0f) }
     var showSaveDialog by remember { mutableStateOf(false) }
     var fileName by remember { mutableStateOf("BindasScan_${System.currentTimeMillis()}.pdf") }
-    var connectedClouds by remember { mutableStateOf<List<CloudProviderType>>(emptyList()) }
 
     LaunchedEffect(pageUris) {
         withContext(Dispatchers.IO) {
@@ -159,11 +156,6 @@ fun ScanEditorScreen(
                 }.getOrNull()
             }
         }
-        val active = mutableListOf<CloudProviderType>()
-        CloudProviderType.entries.forEach { p ->
-            if (CloudManager.getAccount(context, p).isConnected) active.add(p)
-        }
-        connectedClouds = active
     }
 
     val previewBitmap = remember(rawBitmaps, currentPage, selectedFilter, rotationDeg, cropFraction) {
@@ -172,7 +164,7 @@ fun ScanEditorScreen(
         }
     }
 
-    fun exportPdfTo(targetDir: File, alsoUploadCloud: CloudProviderType? = null) {
+    fun exportPdfTo(targetDir: File) {
         scope.launch {
             withContext(Dispatchers.IO) {
                 runCatching {
@@ -192,11 +184,7 @@ fun ScanEditorScreen(
                     outFile
                 }
             }.onSuccess { outFile ->
-                if (alsoUploadCloud != null) {
-                    onShowMessage("Saved locally to ${outFile.name}. Opening ${alsoUploadCloud.displayName} for upload.")
-                } else {
-                    onShowMessage("Saved scan to ${outFile.parentFile?.name}/${outFile.name}")
-                }
+                onShowMessage("Saved scan to ${outFile.parentFile?.name}/${outFile.name}")
                 onSavedPdf(outFile.absolutePath)
             }.onFailure {
                 onShowMessage("Save failed: ${it.message}")
@@ -299,22 +287,6 @@ fun ScanEditorScreen(
                         }
                     }
 
-                    if (connectedClouds.isNotEmpty()) {
-                        Text("Connected Cloud Drives", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-                        connectedClouds.forEach { cloud ->
-                            LiquidGlassCard(
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(16.dp),
-                                onClick = {
-                                    showSaveDialog = false
-                                    val localDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS), "BindasScans")
-                                    exportPdfTo(localDir, alsoUploadCloud = cloud)
-                                }
-                            ) {
-                                Text("Save & Upload to ${cloud.displayName}", modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodyLarge)
-                            }
-                        }
-                    }
                 }
             },
             confirmButton = { TextButton(onClick = { showSaveDialog = false }) { Text("Close") } }

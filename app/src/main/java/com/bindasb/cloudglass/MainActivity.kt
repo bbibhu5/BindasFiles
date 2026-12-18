@@ -38,7 +38,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Settings
@@ -74,12 +73,10 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.bindasb.cloudglass.data.AppearanceSettings
 import com.bindasb.cloudglass.data.LocalFileRepository
 import com.bindasb.cloudglass.data.ThemePreferences
-import com.bindasb.cloudglass.model.CloudProviderType
 import com.bindasb.cloudglass.model.FileCategory
 import com.bindasb.cloudglass.model.FileItem
 import com.bindasb.cloudglass.model.FileKind
 import com.bindasb.cloudglass.ui.screens.ArchiveViewerScreen
-import com.bindasb.cloudglass.ui.screens.CloudHubScreen
 import com.bindasb.cloudglass.ui.screens.CodeEditorScreen
 import com.bindasb.cloudglass.ui.screens.FileBrowserScreen
 import com.bindasb.cloudglass.ui.screens.HomeScreen
@@ -101,7 +98,6 @@ import java.io.File
 private enum class MainTab(val label: String, val icon: ImageVector) {
     HOME("Home", Icons.Rounded.Home),
     FILES("Files", Icons.Rounded.Folder),
-    CLOUD("Cloud", Icons.Rounded.Cloud),
     SETTINGS("Settings", Icons.Rounded.Settings)
 }
 
@@ -150,7 +146,6 @@ private fun BindasFilesRoot(
     var selectedTab by remember { mutableStateOf(MainTab.HOME) }
     var activeCategory by remember { mutableStateOf<FileCategory?>(null) }
     var activeBrowserPath by remember { mutableStateOf(LocalFileRepository.rootStoragePath) }
-    var activeCloudProvider by remember { mutableStateOf<CloudProviderType?>(null) }
     var activeViewer by remember { mutableStateOf<ActiveViewer?>(null) }
     var showAllFilesPrompt by remember { mutableStateOf(false) }
 
@@ -341,7 +336,6 @@ private fun BindasFilesRoot(
                                     activeCategory = cat
                                     selectedTab = MainTab.FILES
                                 },
-                                onOpenCloud = { prov -> activeCloudProvider = prov; selectedTab = MainTab.CLOUD },
                                 onOpenSettings = { selectedTab = MainTab.SETTINGS },
                                 onLaunchScanner = ::launchDocumentScanner,
                                 onOpenFile = ::openFileInBuiltInViewer
@@ -352,11 +346,6 @@ private fun BindasFilesRoot(
                                 hasStoragePermission = hasPermission,
                                 onRequestPermission = ::openAllFilesSettings,
                                 onOpenFile = ::openFileInBuiltInViewer,
-                                onShowMessage = ::showMsg
-                            )
-                            MainTab.CLOUD -> CloudHubScreen(
-                                initialProvider = activeCloudProvider,
-                                onOpenDownloadedFile = ::openFileInBuiltInViewer,
                                 onShowMessage = ::showMsg
                             )
                             MainTab.SETTINGS -> SettingsScreen(
@@ -436,9 +425,6 @@ private fun BindasFilesRoot(
                                             if (tab == MainTab.FILES) {
                                                 activeCategory = null
                                                 activeBrowserPath = LocalFileRepository.rootStoragePath
-                                            }
-                                            if (tab == MainTab.CLOUD) {
-                                                activeCloudProvider = null
                                             }
                                             selectedTab = tab
                                         }
