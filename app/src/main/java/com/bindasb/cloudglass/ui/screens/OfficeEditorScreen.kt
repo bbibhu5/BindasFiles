@@ -15,10 +15,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -45,6 +45,7 @@ import com.bindasb.cloudglass.model.FileItem
 import com.bindasb.cloudglass.model.FileKind
 import com.bindasb.cloudglass.ui.theme.ExpressiveCyan
 import com.bindasb.cloudglass.ui.theme.ExpressiveEmerald
+import com.bindasb.cloudglass.ui.theme.ExpressivePink
 import com.bindasb.cloudglass.ui.theme.LiquidGlassCard
 import kotlinx.coroutines.launch
 import java.io.File
@@ -67,28 +68,22 @@ fun OfficeEditorScreen(
     LaunchedEffect(filePath) {
         loading = true
         when (kind) {
-            FileKind.WORD -> {
-                OfficeEngine.readWord(file)
-                    .onSuccess { wordText = it.paragraphs.joinToString("\n\n") }
-                    .onFailure { onShowMessage("Word error: ${it.message}") }
-            }
-            FileKind.EXCEL -> {
-                OfficeEngine.readExcel(file)
-                    .onSuccess { sheetRows = it.sheets.firstOrNull()?.rows ?: listOf(listOf("", "", "")) }
-                    .onFailure { onShowMessage("Excel error: ${it.message}") }
-            }
-            FileKind.POWERPOINT -> {
-                OfficeEngine.readPowerPoint(file)
-                    .onSuccess { slides = it.slides }
-                    .onFailure { onShowMessage("PPT error: ${it.message}") }
-            }
+            FileKind.WORD -> OfficeEngine.readWord(file)
+                .onSuccess { wordText = it.paragraphs.joinToString("\n\n") }
+                .onFailure { onShowMessage("Word error: ${it.message}") }
+            FileKind.EXCEL -> OfficeEngine.readExcel(file)
+                .onSuccess { sheetRows = it.sheets.firstOrNull()?.rows ?: listOf(listOf("", "", "")) }
+                .onFailure { onShowMessage("Excel error: ${it.message}") }
+            FileKind.POWERPOINT -> OfficeEngine.readPowerPoint(file)
+                .onSuccess { slides = it.slides }
+                .onFailure { onShowMessage("PPT error: ${it.message}") }
             else -> Unit
         }
         loading = false
     }
 
     Column(modifier = Modifier.fillMaxSize().padding(14.dp)) {
-        LiquidGlassCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
+        LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(8.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -98,7 +93,13 @@ fun OfficeEditorScreen(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(file.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("Native ${kind.name} Editor", style = MaterialTheme.typography.labelSmall, color = ExpressiveEmerald)
+                    val sub = when (kind) {
+                        FileKind.WORD -> "${wordText.split(Regex("\\s+")).count { it.isNotBlank() }} words · Native DOC/DOCX"
+                        FileKind.EXCEL -> "${sheetRows.size} rows · Native XLS/XLSX"
+                        FileKind.POWERPOINT -> "${slides.size} slides · Native PPT/PPTX"
+                        else -> "Document Editor"
+                    }
+                    Text(sub, style = MaterialTheme.typography.labelSmall, color = ExpressiveEmerald)
                 }
                 IconButton(onClick = {
                     scope.launch {
@@ -117,7 +118,7 @@ fun OfficeEditorScreen(
             }
         }
 
-        Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(10.dp))
 
         if (loading) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -126,11 +127,15 @@ fun OfficeEditorScreen(
         } else {
             when (kind) {
                 FileKind.WORD -> {
-                    LiquidGlassCard(modifier = Modifier.fillMaxSize(), shape = RoundedCornerShape(24.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TextButton(onClick = { wordText += "\n• " }) { Text("+ Bullet") }
+                        TextButton(onClick = { wordText += "\n\nSECTION TITLE\n" }) { Text("+ Heading") }
+                    }
+                    LiquidGlassCard(modifier = Modifier.fillMaxSize()) {
                         OutlinedTextField(
                             value = wordText,
                             onValueChange = { wordText = it },
-                            label = { Text("Document Content (DOC/DOCX)") },
+                            label = { Text("Document Content") },
                             modifier = Modifier.fillMaxSize().padding(12.dp)
                         )
                     }
@@ -138,16 +143,16 @@ fun OfficeEditorScreen(
 
                 FileKind.EXCEL -> {
                     Column(modifier = Modifier.fillMaxSize()) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             TextButton(onClick = {
                                 val cols = sheetRows.maxOfOrNull { it.size } ?: 3
                                 sheetRows = sheetRows + listOf(List(cols) { "" })
-                            }) {
-                                Icon(Icons.Rounded.Add, contentDescription = null)
-                                Text("Add Row")
-                            }
+                            }) { Icon(Icons.Rounded.Add, null); Text("Row") }
+                            TextButton(onClick = {
+                                sheetRows = sheetRows.map { it + "" }
+                            }) { Icon(Icons.Rounded.Add, null); Text("Column") }
                             Text(
-                                "Supports =SUM(A1:A5), =AVG(...)",
+                                "=SUM / =AVG / =MIN / =MAX",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.align(Alignment.CenterVertically)
@@ -195,12 +200,23 @@ fun OfficeEditorScreen(
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             itemsIndexed(slides) { idx, slide ->
-                                LiquidGlassCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
+                                LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
                                     Column(
                                         modifier = Modifier.padding(16.dp),
                                         verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Text("Slide ${idx + 1}", style = MaterialTheme.typography.labelLarge, color = ExpressiveCyan)
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text("Slide ${idx + 1}", style = MaterialTheme.typography.labelLarge, color = ExpressiveCyan)
+                                            if (slides.size > 1) {
+                                                IconButton(onClick = { slides = slides.filterIndexed { i, _ -> i != idx } }) {
+                                                    Icon(Icons.Rounded.Delete, contentDescription = "Delete slide", tint = ExpressivePink)
+                                                }
+                                            }
+                                        }
                                         OutlinedTextField(
                                             value = slide.title,
                                             onValueChange = { newTitle ->

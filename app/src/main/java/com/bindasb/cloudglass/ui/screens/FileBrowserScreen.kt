@@ -114,6 +114,7 @@ fun FileBrowserScreen(
     var renameTarget by remember { mutableStateOf<FileItem?>(null) }
     var renameText by remember { mutableStateOf("") }
     var detailsTarget by remember { mutableStateOf<FileItem?>(null) }
+    var pendingDeletePaths by remember { mutableStateOf<List<String>>(emptyList()) }
 
     fun reload() {
         scope.launch {
@@ -261,10 +262,7 @@ fun FileBrowserScreen(
                             }) { Icon(Icons.Rounded.FolderZip, contentDescription = "ZIP") }
 
                             IconButton(onClick = {
-                                scope.launch {
-                                    LocalFileRepository.deleteFiles(selectedPaths.toList())
-                                        .onSuccess { onShowMessage("Deleted $it item(s)"); selectedPaths = emptySet(); reload() }
-                                }
+                                pendingDeletePaths = selectedPaths.toList()
                             }) { Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = ExpressivePink) }
 
                             IconButton(onClick = { selectedPaths = emptySet() }) {
@@ -424,10 +422,7 @@ fun FileBrowserScreen(
                                             leadingIcon = { Icon(Icons.Rounded.Delete, null, tint = ExpressivePink) },
                                             onClick = {
                                                 menuOpen = false
-                                                scope.launch {
-                                                    LocalFileRepository.deleteFiles(listOf(item.path))
-                                                        .onSuccess { onShowMessage("Deleted ${item.name}"); reload() }
-                                                }
+                                                pendingDeletePaths = listOf(item.path)
                                             }
                                         )
                                     }
@@ -525,6 +520,29 @@ fun FileBrowserScreen(
                 }
             },
             confirmButton = { TextButton(onClick = { detailsTarget = null }) { Text("Close") } }
+        )
+    }
+
+    if (pendingDeletePaths.isNotEmpty()) {
+        val label = if (pendingDeletePaths.size == 1) File(pendingDeletePaths.first()).name
+        else "${pendingDeletePaths.size} selected items"
+        AlertDialog(
+            onDismissRequest = { pendingDeletePaths = emptyList() },
+            icon = { Icon(Icons.Rounded.Delete, contentDescription = null, tint = ExpressivePink) },
+            title = { Text("Delete permanently?") },
+            text = { Text("Are you sure you want to delete "$label"? This cannot be undone.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    val toDelete = pendingDeletePaths
+                    pendingDeletePaths = emptyList()
+                    scope.launch {
+                        LocalFileRepository.deleteFiles(toDelete)
+                            .onSuccess { onShowMessage("Deleted $it item(s)"); selectedPaths = emptySet(); reload() }
+                            .onFailure { onShowMessage("Delete failed: ${it.message}") }
+                    }
+                }) { Text("Delete", color = ExpressivePink) }
+            },
+            dismissButton = { TextButton(onClick = { pendingDeletePaths = emptyList() }) { Text("Cancel") } }
         )
     }
 }

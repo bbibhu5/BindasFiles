@@ -1,9 +1,7 @@
 -keep class com.bindasb.cloudglass.model.** { *; }
 -keep class com.bindasb.cloudglass.data.** { *; }
--keepattributes *Annotation*
--dontwarn org.apache.commons.compress.**
--dontwarn com.github.junrar.**
--dontwarn okhttp3.**
--dontwarn okio.**
--dontwarn org.tukaani.xz.**
+-keepattributes *Annotation*,JavascriptInterface
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
 -dontwarn **

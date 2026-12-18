@@ -1,5 +1,6 @@
 package com.bindasb.cloudglass.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -16,12 +17,16 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Redo
+import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.rounded.FindReplace
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.TextDecrease
 import androidx.compose.material.icons.rounded.TextIncrease
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -91,40 +96,76 @@ fun CodeEditorScreen(
     val file = remember(filePath) { File(filePath) }
     val scope = rememberCoroutineScope()
     var content by remember { mutableStateOf("") }
+    var undoStack by remember { mutableStateOf<List<String>>(emptyList()) }
+    var redoStack by remember { mutableStateOf<List<String>>(emptyList()) }
+    var isDirty by remember { mutableStateOf(false) }
     var fontSizeSp by remember { mutableFloatStateOf(14f) }
+    var showFindReplace by remember { mutableStateOf(false) }
+    var findQuery by remember { mutableStateOf("") }
+    var replaceQuery by remember { mutableStateOf("") }
     val syntax = remember { CodeSyntaxTransformation() }
 
     LaunchedEffect(filePath) {
         content = withContext(Dispatchers.IO) {
             runCatching { file.readText() }.getOrElse { "// Unable to read file: ${it.message}" }
         }
+        isDirty = false
+    }
+
+    fun updateText(next: String) {
+        if (next != content) {
+            undoStack = (undoStack + content).takeLast(30)
+            redoStack = emptyList()
+            content = next
+            isDirty = true
+        }
     }
 
     val lineCount = remember(content) { content.count { it == '\n' } + 1 }
 
     Column(modifier = Modifier.fillMaxSize().padding(14.dp)) {
-        LiquidGlassCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
+        LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(8.dp),
+                modifier = Modifier.fillMaxWidth().padding(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = onBack) {
                     Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
                 }
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(file.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("$lineCount lines · UTF-8", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        text = if (isDirty) "${file.name} •" else file.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text("$lineCount lines · ${file.extension.uppercase().ifBlank { "TXT" }}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                IconButton(onClick = { fontSizeSp = (fontSizeSp - 1f).coerceAtLeast(10f) }) {
-                    Icon(Icons.Rounded.TextDecrease, contentDescription = "Smaller")
-                }
-                IconButton(onClick = { fontSizeSp = (fontSizeSp + 1f).coerceAtMost(24f) }) {
-                    Icon(Icons.Rounded.TextIncrease, contentDescription = "Larger")
+                IconButton(
+                    enabled = undoStack.isNotEmpty(),
+                    onClick = {
+                        val prev = undoStack.lastOrNull() ?: return@IconButton
+                        redoStack = redoStack + content
+                        undoStack = undoStack.dropLast(1)
+                        content = prev
+                    }
+                ) { Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = "Undo") }
+                IconButton(
+                    enabled = redoStack.isNotEmpty(),
+                    onClick = {
+                        val next = redoStack.lastOrNull() ?: return@IconButton
+                        undoStack = undoStack + content
+                        redoStack = redoStack.dropLast(1)
+                        content = next
+                    }
+                ) { Icon(Icons.AutoMirrored.Rounded.Redo, contentDescription = "Redo") }
+                IconButton(onClick = { showFindReplace = !showFindReplace }) {
+                    Icon(Icons.Rounded.FindReplace, contentDescription = "Find & Replace")
                 }
                 IconButton(onClick = {
                     scope.launch {
                         withContext(Dispatchers.IO) { runCatching { file.writeText(content) } }
-                            .onSuccess { onShowMessage("Saved ${file.name}") }
+                            .onSuccess { isDirty = false; onShowMessage("Saved ${file.name}") }
                             .onFailure { onShowMessage("Save failed: ${it.message}") }
                     }
                 }) {
@@ -133,43 +174,51 @@ fun CodeEditorScreen(
             }
         }
 
-        Spacer(Modifier.height(10.dp))
+        AnimatedVisibility(visible = showFindReplace) {
+            LiquidGlassCard(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(value = findQuery, onValueChange = { findQuery = it }, label = { Text("Find") }, singleLine = true, modifier = Modifier.weight(1f))
+                        OutlinedTextField(value = replaceQuery, onValueChange = { replaceQuery = it }, label = { Text("Replace") }, singleLine = true, modifier = Modifier.weight(1f))
+                    }
+                    Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                        TextButton(onClick = { fontSizeSp = (fontSizeSp - 1f).coerceAtLeast(10f) }) { Icon(Icons.Rounded.TextDecrease, null) }
+                        TextButton(onClick = { fontSizeSp = (fontSizeSp + 1f).coerceAtMost(24f) }) { Icon(Icons.Rounded.TextIncrease, null) }
+                        TextButton(onClick = {
+                            if (findQuery.isNotEmpty()) {
+                                updateText(content.replace(findQuery, replaceQuery))
+                                onShowMessage("Replaced occurrences of '$findQuery'")
+                            }
+                        }) { Text("Replace All") }
+                    }
+                }
+            }
+        }
 
-        // Quick Coding Symbols Toolbar
+        Spacer(Modifier.height(8.dp))
+
         LiquidGlassCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 6.dp),
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 listOf("{", "}", "(", ")", "[", "]", "=", ";", "\"", "<", ">", "    ").forEach { sym ->
-                    TextButton(onClick = { content += sym }) {
+                    TextButton(onClick = { updateText(content + sym) }) {
                         Text(if (sym == "    ") "TAB" else sym, fontFamily = FontFamily.Monospace, color = ExpressiveAmber)
                     }
                 }
             }
         }
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
 
-        LiquidGlassCard(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            shape = RoundedCornerShape(24.dp)
-        ) {
+        LiquidGlassCard(modifier = Modifier.fillMaxWidth().weight(1f)) {
             Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(12.dp)
+                modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)
             ) {
-                // Line numbers gutter
                 Column(
                     modifier = Modifier
-                        .background(Color.Black.copy(alpha = 0.18f), RoundedCornerShape(10.dp))
+                        .background(Color.Black.copy(alpha = 0.16f), RoundedCornerShape(10.dp))
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     for (i in 1..lineCount) {
@@ -186,7 +235,7 @@ fun CodeEditorScreen(
                 }
                 BasicTextField(
                     value = content,
-                    onValueChange = { content = it },
+                    onValueChange = { updateText(it) },
                     textStyle = TextStyle(
                         fontFamily = FontFamily.Monospace,
                         fontSize = fontSizeSp.sp,
@@ -195,9 +244,7 @@ fun CodeEditorScreen(
                     ),
                     cursorBrush = SolidColor(ExpressiveCyan),
                     visualTransformation = syntax,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(start = 10.dp, top = 4.dp)
+                    modifier = Modifier.weight(1f).padding(start = 10.dp, top = 4.dp)
                 )
             }
         }
