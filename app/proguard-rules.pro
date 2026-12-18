@@ -1,0 +1,3 @@
+-keep class com.bindasb.cloudglass.model.** { *; }
+-dontwarn org.apache.commons.compress.**
+-dontwarn com.github.junrar.**
