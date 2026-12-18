@@ -114,6 +114,12 @@ fun fileKindGradient(kind: FileKind): List<Color> = when (kind) {
     FileKind.OTHER -> listOf(Color(0xFF64748B), Color(0xFF94A3B8))
 }
 
+private object ApkIconCache {
+    private val cache = android.util.LruCache<String, Bitmap>(64)
+    fun get(path: String): Bitmap? = cache.get(path)
+    fun put(path: String, bmp: Bitmap) { cache.put(path, bmp) }
+}
+
 private fun drawableToBitmap(drawable: Drawable): Bitmap {
     if (drawable is BitmapDrawable && drawable.bitmap != null) return drawable.bitmap
     val w = drawable.intrinsicWidth.coerceAtLeast(96)
@@ -134,16 +140,21 @@ fun FileIconBadge(
     val context = LocalContext.current
     val apkBitmap = produceState<Bitmap?>(initialValue = null, key1 = item.path, key2 = item.kind) {
         if (item.kind == FileKind.APK && item.cloudProviderId == null) {
-            value = withContext(Dispatchers.IO) {
-                runCatching {
-                    val pm = context.packageManager
-                    @Suppress("DEPRECATION")
-                    val info = pm.getPackageArchiveInfo(item.path, 0)
-                    val appInfo = info?.applicationInfo ?: return@runCatching null
-                    appInfo.sourceDir = item.path
-                    appInfo.publicSourceDir = item.path
-                    drawableToBitmap(appInfo.loadIcon(pm))
-                }.getOrNull()
+            val cached = ApkIconCache.get(item.path)
+            if (cached != null) {
+                value = cached
+            } else {
+                value = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val pm = context.packageManager
+                        @Suppress("DEPRECATION")
+                        val info = pm.getPackageArchiveInfo(item.path, 0)
+                        val appInfo = info?.applicationInfo ?: return@runCatching null
+                        appInfo.sourceDir = item.path
+                        appInfo.publicSourceDir = item.path
+                        drawableToBitmap(appInfo.loadIcon(pm)).also { ApkIconCache.put(item.path, it) }
+                    }.getOrNull()
+                }
             }
         }
     }.value

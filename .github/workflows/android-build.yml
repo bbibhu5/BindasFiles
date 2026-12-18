@@ -9,7 +9,7 @@ on:
 
 jobs:
   build:
-    name: Build Debug APK
+    name: Build Release-Optimized APK
     runs-on: ubuntu-latest
 
     steps:
@@ -27,12 +27,12 @@ jobs:
         with:
           gradle-version: '8.10.2'
 
-      - name: Build Debug APK
-        run: gradle assembleDebug --stacktrace
+      - name: Build Optimized Release APK
+        run: gradle assembleRelease --stacktrace
 
-      - name: Upload Debug APK Artifact
+      - name: Upload Bindas Files APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: BindasFiles-Debug-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: BindasFiles-APK
+          path: app/build/outputs/apk/release/app-release.apk
           retention-days: 30

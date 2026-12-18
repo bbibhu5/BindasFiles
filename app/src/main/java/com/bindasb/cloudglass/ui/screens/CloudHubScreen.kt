@@ -48,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -58,7 +59,13 @@ import com.bindasb.cloudglass.model.CloudProviderType
 import com.bindasb.cloudglass.model.FileItem
 import com.bindasb.cloudglass.ui.theme.ExpressiveEmerald
 import com.bindasb.cloudglass.ui.theme.LiquidGlassCard
+import com.bindasb.cloudglass.ui.theme.LocalIsDarkTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
 
 private fun cloudWebPortalUrl(provider: CloudProviderType): String = when (provider) {
     CloudProviderType.GOOGLE_DRIVE -> "https://drive.google.com/drive/my-drive"
@@ -66,6 +73,45 @@ private fun cloudWebPortalUrl(provider: CloudProviderType): String = when (provi
     CloudProviderType.DROPBOX -> "https://www.dropbox.com/home"
     CloudProviderType.MEGA -> "https://mega.nz/fm"
     CloudProviderType.WEBDAV -> ""
+}
+
+private fun Color.toHexRgb(): String = String.format("#%06X", 0xFFFFFF and this.toArgb())
+
+private fun buildNativeThemeCssJs(bgHex: String, surfaceHex: String, textHex: String, accentHex: String, isDark: Boolean): String {
+    val css = """
+        html, body, #drive_main_page, [role="main"], .a-s-tb-sc-Ja-Q, .a-da-ji, .a-qc-La {
+            background-color: $bgHex !important;
+            color: $textHex !important;
+            font-family: system-ui, -apple-system, Roboto, sans-serif !important;
+        }
+        header, [role="banner"], .gb_Id, .gb_za, .a-D-B-x {
+            display: none !important;
+        }
+        [role="gridcell"], [role="row"], .Q5txwe, .WYuW0e, .l-u-Ab-zb {
+            background-color: $surfaceHex !important;
+            color: $textHex !important;
+            border-radius: 18px !important;
+            border: none !important;
+            box-shadow: none !important;
+        }
+        span, div, p, h1, h2, h3, a {
+            color: $textHex !important;
+        }
+        ::-webkit-scrollbar { display: none !important; }
+    """.trimIndent().replace("\n", " ").replace("'", "\\'")
+    return """
+        (function() {
+            var id = 'bindas-native-theme';
+            var el = document.getElementById(id);
+            if (!el) {
+                el = document.createElement('style');
+                el.id = id;
+                document.head.appendChild(el);
+            }
+            el.textContent = '$css';
+            document.documentElement.style.colorScheme = '${if (isDark) "dark" else "light"}';
+        })();
+    """.trimIndent()
 }
 
 @SuppressLint("SetJavaScriptEnabled")
@@ -76,6 +122,11 @@ fun CloudHubScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val isDark = LocalIsDarkTheme.current
+    val bgHex = MaterialTheme.colorScheme.background.toHexRgb()
+    val surfaceHex = MaterialTheme.colorScheme.surfaceContainerHigh.toHexRgb()
+    val textHex = MaterialTheme.colorScheme.onBackground.toHexRgb()
+    val accentHex = MaterialTheme.colorScheme.primary.toHexRgb()
 
     var accounts by remember { mutableStateOf<Map<CloudProviderType, CloudAccountConfig>>(emptyMap()) }
     var activeWebProvider by remember { mutableStateOf<CloudProviderType?>(null) }
@@ -111,7 +162,7 @@ fun CloudHubScreen(
         if (activeWebProvider == null) {
             Text("Cloud Drives", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.onBackground)
             Text(
-                "Sign in directly inside the built-in browser for Google Drive, OneDrive, Dropbox & MEGA",
+                "Sign in & browse Google Drive, OneDrive, Dropbox, MEGA & WebDAV",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -139,7 +190,7 @@ fun CloudHubScreen(
                                         CloudAccountConfig(
                                             type = provider,
                                             isConnected = true,
-                                            email = "Web Session Active"
+                                            email = "Connected"
                                         )
                                     )
                                     refreshAccounts()
@@ -168,9 +219,9 @@ fun CloudHubScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(provider.displayName, style = MaterialTheme.typography.titleLarge)
                                 Text(
-                                    text = if (connected) "Connected · Tap to open drive"
+                                    text = if (connected) "Connected · Tap to browse"
                                     else if (provider == CloudProviderType.WEBDAV) "Connect Nextcloud, Koofr, pCloud"
-                                    else "Sign in via built-in browser",
+                                    else "Sign in inside Bindas Files",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = if (connected) ExpressiveEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -223,16 +274,57 @@ fun CloudHubScreen(
             AndroidView(
                 factory = { ctx ->
                     WebView(ctx).apply {
+                        setBackgroundColor(android.graphics.Color.parseColor(bgHex))
                         CookieManager.getInstance().setAcceptCookie(true)
                         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         settings.databaseEnabled = true
                         settings.userAgentString = settings.userAgentString.replace("; wv", "")
-                        webViewClient = WebViewClient()
+                        val themeJs = buildNativeThemeCssJs(bgHex, surfaceHex, textHex, accentHex, isDark)
+                        webViewClient = object : WebViewClient() {
+                            override fun onPageFinished(view: WebView?, url: String?) {
+                                super.onPageFinished(view, url)
+                                // Apply native Bindas theme on drive browsing pages (keep login pages untouched for smooth auth)
+                                val isAuthPage = url?.contains("accounts.google") == true ||
+                                    url?.contains("login.live") == true ||
+                                    url?.contains("login.microsoftonline") == true
+                                if (!isAuthPage) {
+                                    view?.evaluateJavascript(themeJs, null)
+                                }
+                            }
+                        }
                         webChromeClient = object : WebChromeClient() {
                             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                                 loadProgress = newProgress
+                            }
+                        }
+                        setDownloadListener { url, userAgent, contentDisposition, _, _ ->
+                            val guessedName = android.webkit.URLUtil.guessFileName(url, contentDisposition, null)
+                            val cookie = CookieManager.getInstance().getCookie(url)
+                            scope.launch {
+                                onShowMessage("Opening $guessedName in Bindas Files...")
+                                val downloaded = withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        val req = Request.Builder().url(url)
+                                            .apply {
+                                                if (!cookie.isNullOrBlank()) header("Cookie", cookie)
+                                                if (!userAgent.isNullOrBlank()) header("User-Agent", userAgent)
+                                            }.build()
+                                        val outFile = File(ctx.cacheDir, "cloud_cache/$guessedName").apply { parentFile?.mkdirs() }
+                                        OkHttpClient().newCall(req).execute().use { resp ->
+                                            resp.body?.byteStream()?.use { input ->
+                                                outFile.outputStream().use { output -> input.copyTo(output) }
+                                            }
+                                        }
+                                        outFile
+                                    }.getOrNull()
+                                }
+                                if (downloaded != null && downloaded.exists()) {
+                                    onOpenDownloadedFile(FileItem.fromLocalFile(downloaded))
+                                } else {
+                                    onShowMessage("Could not download $guessedName")
+                                }
                             }
                         }
                         loadUrl(cloudWebPortalUrl(provider))
