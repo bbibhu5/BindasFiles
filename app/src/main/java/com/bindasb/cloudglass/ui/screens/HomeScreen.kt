@@ -260,6 +260,7 @@ fun HomeScreen(
                             horizontalArrangement = Arrangement.spacedBy(18.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center, modifier = Modifier.size(78.dp)) {
+                                val ringColors = listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.secondary)
                                 Canvas(modifier = Modifier.fillMaxSize()) {
                                     drawArc(
                                         color = Color.White.copy(alpha = 0.14f),
@@ -269,7 +270,7 @@ fun HomeScreen(
                                         style = Stroke(width = 9.dp.toPx(), cap = StrokeCap.Round)
                                     )
                                     drawArc(
-                                        brush = Brush.sweepGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.secondary)),
+                                        brush = Brush.sweepGradient(ringColors),
                                         startAngle = -90f,
                                         sweepAngle = animatedProgress * 360f,
                                         useCenter = false,
