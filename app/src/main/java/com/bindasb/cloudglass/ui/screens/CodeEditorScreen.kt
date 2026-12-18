@@ -107,7 +107,7 @@ fun CodeEditorScreen(
 
     LaunchedEffect(filePath) {
         content = withContext(Dispatchers.IO) {
-            runCatching { file.readText() }.getOrElse { "// Unable to read file: ${it.message}" }
+            runCatching { if (file.length() > 1_500_000L) "// File is too large for text editor (${file.length() / 1024} KB)" else file.readText() }.getOrElse { "// Unable to read file: ${it.message}" }
         }
         isDirty = false
     }

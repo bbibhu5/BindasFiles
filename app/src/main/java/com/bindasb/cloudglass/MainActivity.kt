@@ -68,6 +68,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import android.webkit.MimeTypeMap
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.bindasb.cloudglass.data.AppearanceSettings
@@ -265,21 +267,66 @@ private fun BindasFilesRoot(
             }
     }
 
+    fun showMsg(msg: String) {
+        scope.launch { snackbarHostState.showSnackbar(msg) }
+    }
+
+    fun installApkFile(file: File) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !context.packageManager.canRequestPackageInstalls()) {
+            showMsg("Allow 'Install unknown apps' for Bindas Files, then tap the APK again")
+            runCatching {
+                val permIntent = Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:${context.packageName}")
+                )
+                context.startActivity(permIntent)
+            }
+            return
+        }
+        runCatching {
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(installIntent)
+        }.onFailure {
+            showMsg("Unable to launch APK installer: ${it.message}")
+        }
+    }
+
+    fun openWithSystemApp(file: File) {
+        runCatching {
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            val mime = MimeTypeMap.getSingleton()
+                .getMimeTypeFromExtension(file.extension.lowercase())
+                ?: "*/*"
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, mime)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(Intent.createChooser(intent, "Open ${file.name}"))
+        }.onFailure {
+            showMsg("No app found to open ${file.name}")
+        }
+    }
+
     fun openFileInBuiltInViewer(item: FileItem) {
+        val file = File(item.path)
         when (item.kind) {
+            FileKind.APK -> installApkFile(file)
             FileKind.IMAGE -> activeViewer = ActiveViewer.Photo(item.path)
-            FileKind.VIDEO -> activeViewer = ActiveViewer.Video(item.path)
+            FileKind.VIDEO, FileKind.AUDIO -> activeViewer = ActiveViewer.Video(item.path)
             FileKind.PDF -> activeViewer = ActiveViewer.Pdf(item.path)
             FileKind.WORD, FileKind.EXCEL, FileKind.POWERPOINT -> activeViewer = ActiveViewer.Office(item.path)
             FileKind.ARCHIVE, FileKind.DISK_IMAGE -> activeViewer = ActiveViewer.Archive(item.path)
             FileKind.CODE, FileKind.TEXT -> activeViewer = ActiveViewer.Code(item.path)
-            else -> activeViewer = ActiveViewer.Code(item.path)
+            else -> openWithSystemApp(file)
         }
     }
 
-    fun showMsg(msg: String) {
-        scope.launch { snackbarHostState.showSnackbar(msg) }
-    }
 
     LiquidGlassBackdrop {
         Box(
