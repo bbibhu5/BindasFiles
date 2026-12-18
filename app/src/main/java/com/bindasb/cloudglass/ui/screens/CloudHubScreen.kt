@@ -1,5 +1,8 @@
 package com.bindasb.cloudglass.ui.screens
 
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,11 +25,14 @@ import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.LinkOff
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -42,14 +48,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.bindasb.cloudglass.data.cloud.CloudManager
 import com.bindasb.cloudglass.model.CloudAccountConfig
 import com.bindasb.cloudglass.model.CloudProviderType
 import com.bindasb.cloudglass.model.FileItem
-import com.bindasb.cloudglass.ui.components.fileKindColor
-import com.bindasb.cloudglass.ui.components.fileKindIcon
+import com.bindasb.cloudglass.ui.components.FileIconBadge
 import com.bindasb.cloudglass.ui.theme.ExpressiveCyan
 import com.bindasb.cloudglass.ui.theme.ExpressiveEmerald
 import com.bindasb.cloudglass.ui.theme.LiquidGlassCard
@@ -66,9 +73,10 @@ fun CloudHubScreen(
 
     var accounts by remember { mutableStateOf<Map<CloudProviderType, CloudAccountConfig>>(emptyMap()) }
     var activeProvider by remember { mutableStateOf<CloudProviderType?>(null) }
+    var folderStack by remember { mutableStateOf<List<String>>(emptyList()) }
     var cloudFiles by remember { mutableStateOf<List<FileItem>>(emptyList()) }
     var isLoading by remember { mutableStateOf(false) }
-    var configDialogProvider by remember { mutableStateOf<CloudProviderType?>(null) }
+    var loginDialogProvider by remember { mutableStateOf<CloudProviderType?>(null) }
 
     fun refreshAccounts() {
         scope.launch {
@@ -88,6 +96,18 @@ fun CloudHubScreen(
         }
     }
 
+    BackHandler(enabled = activeProvider != null) {
+        if (folderStack.size > 1) {
+            val prev = folderStack.dropLast(1)
+            folderStack = prev
+            loadCloudFolder(activeProvider!!, prev.last())
+        } else {
+            activeProvider = null
+            folderStack = emptyList()
+            cloudFiles = emptyList()
+        }
+    }
+
     LaunchedEffect(Unit) { refreshAccounts() }
 
     Column(
@@ -96,16 +116,16 @@ fun CloudHubScreen(
             .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
         if (activeProvider == null) {
-            Text("Cloud Storage Hub", style = MaterialTheme.typography.headlineLarge)
+            Text("Cloud Drives", style = MaterialTheme.typography.headlineLarge, color = MaterialTheme.colorScheme.onBackground)
             Text(
-                "Connect Google Drive, OneDrive, Dropbox, MEGA & WebDAV",
+                "Sign in to Google Drive, OneDrive, Dropbox, MEGA & WebDAV",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.height(16.dp))
 
             LazyColumn(
-                contentPadding = PaddingValues(bottom = 110.dp),
+                contentPadding = PaddingValues(bottom = 115.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(CloudProviderType.entries) { provider ->
@@ -114,21 +134,19 @@ fun CloudHubScreen(
                     val accent = Color(provider.accentHex)
                     LiquidGlassCard(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(26.dp),
                         tint = accent,
                         onClick = {
                             if (connected) {
                                 activeProvider = provider
-                                loadCloudFolder(provider)
+                                folderStack = listOf("")
+                                loadCloudFolder(provider, "")
                             } else {
-                                configDialogProvider = provider
+                                loginDialogProvider = provider
                             }
                         }
                     ) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(18.dp),
+                            modifier = Modifier.fillMaxWidth().padding(18.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
@@ -136,7 +154,7 @@ fun CloudHubScreen(
                                 modifier = Modifier
                                     .size(48.dp)
                                     .clip(CircleShape)
-                                    .background(accent.copy(alpha = 0.22f)),
+                                    .background(accent.copy(alpha = 0.24f)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
@@ -148,9 +166,13 @@ fun CloudHubScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(provider.displayName, style = MaterialTheme.typography.titleLarge)
                                 Text(
-                                    if (connected) "Connected · Tap to browse files" else provider.subtitle,
+                                    text = if (connected) {
+                                        "Signed in · ${cfg?.email?.ifBlank { "Connected" }}"
+                                    } else provider.subtitle,
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = if (connected) ExpressiveEmerald else MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = if (connected) ExpressiveEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                             if (connected) {
@@ -158,10 +180,10 @@ fun CloudHubScreen(
                                     scope.launch {
                                         CloudManager.disconnectAccount(context, provider)
                                         refreshAccounts()
-                                        onShowMessage("Disconnected ${provider.displayName}")
+                                        onShowMessage("Signed out of ${provider.displayName}")
                                     }
                                 }) {
-                                    Icon(Icons.Rounded.LinkOff, contentDescription = "Disconnect")
+                                    Icon(Icons.Rounded.LinkOff, contentDescription = "Sign out")
                                 }
                             }
                         }
@@ -170,14 +192,22 @@ fun CloudHubScreen(
             }
         } else {
             val provider = activeProvider!!
-            LiquidGlassCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(24.dp)) {
+            LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(10.dp),
+                    modifier = Modifier.fillMaxWidth().padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = { activeProvider = null; cloudFiles = emptyList() }) {
+                    IconButton(onClick = {
+                        if (folderStack.size > 1) {
+                            val prev = folderStack.dropLast(1)
+                            folderStack = prev
+                            loadCloudFolder(provider, prev.last())
+                        } else {
+                            activeProvider = null
+                            folderStack = emptyList()
+                            cloudFiles = emptyList()
+                        }
+                    }) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
                     }
                     Text(provider.displayName, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
@@ -186,42 +216,37 @@ fun CloudHubScreen(
             Spacer(Modifier.height(12.dp))
             if (isLoading) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = ExpressiveCyan)
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
                 }
             } else {
                 LazyColumn(
-                    contentPadding = PaddingValues(bottom = 110.dp),
+                    contentPadding = PaddingValues(bottom = 115.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(cloudFiles, key = { it.id }) { item ->
-                        val accent = fileKindColor(item.kind)
                         LiquidGlassCard(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(22.dp),
                             onClick = {
                                 if (item.isDirectory) {
+                                    folderStack = folderStack + item.path
                                     loadCloudFolder(provider, item.path)
                                 } else {
                                     scope.launch {
                                         val cacheOut = File(context.cacheDir, "cloud_cache/${item.name}")
                                         onShowMessage("Downloading ${item.name}...")
                                         CloudManager.downloadFile(context, provider, item, cacheOut)
-                                            .onSuccess { localFile ->
-                                                onOpenDownloadedFile(FileItem.fromLocalFile(localFile))
-                                            }
+                                            .onSuccess { localFile -> onOpenDownloadedFile(FileItem.fromLocalFile(localFile)) }
                                             .onFailure { onShowMessage("Download failed: ${it.message}") }
                                     }
                                 }
                             }
                         ) {
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(14.dp),
+                                modifier = Modifier.fillMaxWidth().padding(13.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Icon(fileKindIcon(item.kind), contentDescription = null, tint = accent)
+                                FileIconBadge(item = item, size = 44.dp)
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(item.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(item.formattedSize, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -237,41 +262,88 @@ fun CloudHubScreen(
         }
     }
 
-    configDialogProvider?.let { provider ->
-        var token by remember(provider) { mutableStateOf(accounts[provider]?.accessToken.orEmpty()) }
-        var url by remember(provider) { mutableStateOf(accounts[provider]?.endpointUrl.orEmpty()) }
-        var user by remember(provider) { mutableStateOf(accounts[provider]?.username.orEmpty()) }
-        var pass by remember(provider) { mutableStateOf(accounts[provider]?.password.orEmpty()) }
+    loginDialogProvider?.let { provider ->
+        var email by remember(provider) { mutableStateOf(accounts[provider]?.email.orEmpty()) }
+        var password by remember(provider) { mutableStateOf(accounts[provider]?.password.orEmpty()) }
+        var serverUrl by remember(provider) { mutableStateOf(accounts[provider]?.endpointUrl.orEmpty()) }
+        var showPassword by remember { mutableStateOf(false) }
 
         AlertDialog(
-            onDismissRequest = { configDialogProvider = null },
-            title = { Text("Connect ${provider.displayName}") },
+            onDismissRequest = { loginDialogProvider = null },
+            title = { Text("Sign in to ${provider.displayName}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(provider.authHint, style = MaterialTheme.typography.bodyMedium)
                     if (provider == CloudProviderType.WEBDAV) {
-                        OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text("WebDAV URL") }, singleLine = true)
-                        OutlinedTextField(value = user, onValueChange = { user = it }, label = { Text("Username") }, singleLine = true)
-                        OutlinedTextField(value = pass, onValueChange = { pass = it }, label = { Text("Password / App Token") }, singleLine = true)
-                    } else {
-                        OutlinedTextField(value = token, onValueChange = { token = it }, label = { Text("Access Token / Session ID") }, maxLines = 3)
+                        OutlinedTextField(
+                            value = serverUrl,
+                            onValueChange = { serverUrl = it },
+                            label = { Text("Server URL (https://...)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    OutlinedTextField(
+                        value = email,
+                        onValueChange = { email = it },
+                        label = { Text("Email ID") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = { Text("Password") },
+                        singleLine = true,
+                        visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                        trailingIcon = {
+                            IconButton(onClick = { showPassword = !showPassword }) {
+                                Icon(
+                                    imageVector = if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                    contentDescription = "Toggle password visibility"
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (provider.oauthUrl.isNotBlank()) {
+                        OutlinedButton(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(provider.oauthUrl)))
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Open ${provider.displayName} Web Sign-In")
+                        }
                     }
                 }
             },
             confirmButton = {
                 TextButton(onClick = {
+                    if (email.isBlank() || password.isBlank()) {
+                        onShowMessage("Please enter both Email ID and Password")
+                        return@TextButton
+                    }
                     scope.launch {
                         CloudManager.saveAccount(
                             context,
-                            CloudAccountConfig(provider, true, token, url, user, pass)
+                            CloudAccountConfig(
+                                type = provider,
+                                isConnected = true,
+                                email = email,
+                                password = password,
+                                endpointUrl = serverUrl
+                            )
                         )
                         refreshAccounts()
-                        configDialogProvider = null
-                        onShowMessage("Saved ${provider.displayName} credentials")
+                        loginDialogProvider = null
+                        onShowMessage("Signed in to ${provider.displayName} as $email")
                     }
-                }) { Text("Save & Connect") }
+                }) { Text("Sign In") }
             },
-            dismissButton = { TextButton(onClick = { configDialogProvider = null }) { Text("Cancel") } }
+            dismissButton = { TextButton(onClick = { loginDialogProvider = null }) { Text("Cancel") } }
         )
     }
 }

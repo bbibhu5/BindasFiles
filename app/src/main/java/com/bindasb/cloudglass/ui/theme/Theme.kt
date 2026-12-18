@@ -4,6 +4,7 @@ import android.app.Activity
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
@@ -21,7 +22,6 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import com.bindasb.cloudglass.data.AppearanceSettings
-import com.bindasb.cloudglass.data.ExpressivePalette
 import com.bindasb.cloudglass.data.ThemeMode
 
 val LocalAppearanceSettings = staticCompositionLocalOf { AppearanceSettings() }
@@ -62,7 +62,7 @@ fun CloudGlassTheme(
             surface = DeepSpace,
             onSurface = Color(0xFFF8FAFC),
             surfaceVariant = GlassDarkSurface,
-            onSurfaceVariant = Color(0xFFA5B4CE),
+            onSurfaceVariant = Color(0xFFBAC8E0),
             surfaceContainerHigh = GlassDarkContainer
         )
         else -> lightColorScheme(
@@ -89,8 +89,10 @@ fun CloudGlassTheme(
     val colorScheme = if (isAmoled) {
         baseScheme.copy(
             background = Color.Black,
-            surface = Color(0xFF080A0F),
-            surfaceContainerHigh = Color(0xFF111520)
+            surface = Color(0xFF0A0C12),
+            onBackground = Color(0xFFF8FAFC),
+            onSurface = Color(0xFFF8FAFC),
+            surfaceContainerHigh = Color(0xFF141824)
         )
     } else baseScheme
 
@@ -114,14 +116,15 @@ fun CloudGlassTheme(
         }
     }
 
-    CompositionLocalProvider(
-        LocalAppearanceSettings provides settings,
-        LocalIsDarkTheme provides isDark
+    MaterialTheme(
+        colorScheme = colorScheme,
+        typography = ExpressiveTypography,
+        shapes = dynamicShapes
     ) {
-        MaterialTheme(
-            colorScheme = colorScheme,
-            typography = ExpressiveTypography,
-            shapes = dynamicShapes,
+        CompositionLocalProvider(
+            LocalAppearanceSettings provides settings,
+            LocalIsDarkTheme provides isDark,
+            LocalContentColor provides colorScheme.onBackground,
             content = content
         )
     }

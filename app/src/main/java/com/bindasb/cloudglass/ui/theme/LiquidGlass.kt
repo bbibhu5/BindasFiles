@@ -11,6 +11,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -18,13 +19,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -44,7 +46,7 @@ fun LiquidGlassBackdrop(
     val isAmoled = settings.themeMode == ThemeMode.AMOLED
     val glowScale = settings.glassIntensity
 
-    val infinite = rememberInfiniteTransition(label = "liquid_mesh")
+    val infinite = rememberInfiniteTransition(label = "ambient_mesh")
     val drift1 by infinite.animateFloat(
         initialValue = 0f,
         targetValue = if (settings.expressiveAnimations) 1f else 0.2f,
@@ -74,36 +76,36 @@ fun LiquidGlassBackdrop(
             val w = size.width
             val h = size.height
             val baseAlpha = when {
-                isAmoled -> 0.18f * glowScale
-                darkTheme -> 0.34f * glowScale
-                else -> 0.24f * glowScale
+                isAmoled -> 0.14f * glowScale
+                darkTheme -> 0.28f * glowScale
+                else -> 0.20f * glowScale
             }
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(primary.copy(alpha = baseAlpha), Color.Transparent),
-                    center = Offset(w * (0.14f + 0.16f * drift1), h * (0.10f + 0.08f * drift2)),
-                    radius = w * 0.90f
+                    center = Offset(w * (0.14f + 0.14f * drift1), h * (0.10f + 0.08f * drift2)),
+                    radius = w * 0.88f
                 ),
-                radius = w * 0.90f,
-                center = Offset(w * (0.14f + 0.16f * drift1), h * (0.10f + 0.08f * drift2))
+                radius = w * 0.88f,
+                center = Offset(w * (0.14f + 0.14f * drift1), h * (0.10f + 0.08f * drift2))
             )
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(secondary.copy(alpha = baseAlpha * 0.85f), Color.Transparent),
-                    center = Offset(w * (0.86f - 0.14f * drift2), h * (0.45f + 0.10f * drift1)),
-                    radius = w * 0.80f
-                ),
-                radius = w * 0.80f,
-                center = Offset(w * (0.86f - 0.14f * drift2), h * (0.45f + 0.10f * drift1))
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(tertiary.copy(alpha = baseAlpha * 0.80f), Color.Transparent),
-                    center = Offset(w * (0.32f + 0.22f * drift1), h * (0.88f - 0.08f * drift2)),
+                    colors = listOf(secondary.copy(alpha = baseAlpha * 0.80f), Color.Transparent),
+                    center = Offset(w * (0.86f - 0.12f * drift2), h * (0.46f + 0.10f * drift1)),
                     radius = w * 0.78f
                 ),
                 radius = w * 0.78f,
-                center = Offset(w * (0.32f + 0.22f * drift1), h * (0.88f - 0.08f * drift2))
+                center = Offset(w * (0.86f - 0.12f * drift2), h * (0.46f + 0.10f * drift1))
+            )
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(tertiary.copy(alpha = baseAlpha * 0.75f), Color.Transparent),
+                    center = Offset(w * (0.34f + 0.20f * drift1), h * (0.88f - 0.08f * drift2)),
+                    radius = w * 0.74f
+                ),
+                radius = w * 0.74f,
+                center = Offset(w * (0.34f + 0.20f * drift1), h * (0.88f - 0.08f * drift2))
             )
         }
         content()
@@ -114,7 +116,7 @@ fun LiquidGlassBackdrop(
 fun LiquidGlassCard(
     modifier: Modifier = Modifier,
     shape: Shape? = null,
-    elevation: Dp = 14.dp,
+    elevation: Dp = 0.dp,
     tint: Color? = null,
     onClick: (() -> Unit)? = null,
     content: @Composable BoxScope.() -> Unit
@@ -125,25 +127,39 @@ fun LiquidGlassCard(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed && settings.expressiveAnimations) 0.965f else 1f,
+        targetValue = if (pressed && settings.expressiveAnimations) 0.968f else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMedium
         ),
-        label = "glass_press_scale"
+        label = "card_press_scale"
     )
 
     val frost = settings.glassIntensity
-    val topGlow = if (darkTheme) {
-        (tint ?: Color.White).copy(alpha = 0.12f + 0.10f * frost)
+    val surfaceBase = if (darkTheme) {
+        MaterialTheme.colorScheme.surfaceContainerHigh
     } else {
-        Color.White.copy(alpha = 0.72f + 0.20f * frost)
+        Color.White
     }
-    val bottomTint = if (darkTheme) {
-        (tint ?: MaterialTheme.colorScheme.surfaceContainerHigh).copy(alpha = 0.30f + 0.24f * frost)
+
+    val topColor = if (tint != null) {
+        tint.copy(alpha = if (darkTheme) 0.18f + 0.08f * frost else 0.14f + 0.06f * frost)
     } else {
-        (tint ?: MaterialTheme.colorScheme.surface).copy(alpha = 0.56f + 0.22f * frost)
+        surfaceBase.copy(alpha = if (darkTheme) 0.56f + 0.18f * frost else 0.78f + 0.16f * frost)
     }
+
+    val bottomColor = if (tint != null) {
+        surfaceBase.copy(alpha = if (darkTheme) 0.58f + 0.16f * frost else 0.80f + 0.12f * frost)
+    } else {
+        surfaceBase.copy(alpha = if (darkTheme) 0.42f + 0.16f * frost else 0.64f + 0.18f * frost)
+    }
+
+    val rimBrush = Brush.verticalGradient(
+        colors = listOf(
+            Color.White.copy(alpha = if (darkTheme) 0.18f else 0.65f),
+            Color.White.copy(alpha = if (darkTheme) 0.03f else 0.18f)
+        )
+    )
 
     val clickableModifier = if (onClick != null) {
         Modifier.clickable(
@@ -159,21 +175,19 @@ fun LiquidGlassCard(
                 scaleX = scale
                 scaleY = scale
             }
-            .shadow(
-                elevation = elevation,
-                shape = resolvedShape,
-                ambientColor = MaterialTheme.colorScheme.primary.copy(alpha = if (darkTheme) 0.26f else 0.16f),
-                spotColor = MaterialTheme.colorScheme.secondary.copy(alpha = if (darkTheme) 0.24f else 0.14f)
-            )
             .clip(resolvedShape)
             .background(
                 brush = Brush.linearGradient(
-                    colors = listOf(topGlow, bottomTint),
+                    colors = listOf(topColor, bottomColor),
                     start = Offset(0f, 0f),
-                    end = Offset(640f, 640f)
+                    end = Offset(500f, 500f)
                 )
             )
-            .then(clickableModifier),
-        content = content
-    )
+            .border(width = 0.75.dp, brush = rimBrush, shape = resolvedShape)
+            .then(clickableModifier)
+    ) {
+        CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+            content()
+        }
+    }
 }

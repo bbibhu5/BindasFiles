@@ -36,8 +36,8 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Movie
-import androidx.compose.material.icons.rounded.SdStorage
 import androidx.compose.material.icons.rounded.Screenshot
+import androidx.compose.material.icons.rounded.SdStorage
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Tune
@@ -80,7 +80,6 @@ import com.bindasb.cloudglass.ui.theme.CatVideoColor
 import com.bindasb.cloudglass.ui.theme.ExpressiveAmber
 import com.bindasb.cloudglass.ui.theme.ExpressiveCyan
 import com.bindasb.cloudglass.ui.theme.ExpressiveEmerald
-import com.bindasb.cloudglass.ui.theme.ExpressiveIndigo
 import com.bindasb.cloudglass.ui.theme.ExpressivePink
 import com.bindasb.cloudglass.ui.theme.ExpressiveViolet
 import com.bindasb.cloudglass.ui.theme.LiquidGlassCard
@@ -131,10 +130,10 @@ fun HomeScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 115.dp),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 115.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        // Header with Brand Title, Scanner & Theme Customizer Shortcut
+        // Clean Brand Header
         item {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -148,7 +147,7 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = "Liquid Glass · Material 3 Expressive",
+                        text = "Local & Cloud File Manager",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -173,8 +172,8 @@ fun HomeScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Icon(Icons.Rounded.DocumentScanner, contentDescription = "Scan", tint = Color.White, modifier = Modifier.size(18.dp))
-                            Text("Scan", style = MaterialTheme.typography.labelLarge, color = Color.White)
+                            Icon(Icons.Rounded.DocumentScanner, contentDescription = "Scan", tint = ExpressivePink, modifier = Modifier.size(18.dp))
+                            Text("Scan", style = MaterialTheme.typography.labelLarge)
                         }
                     }
                 }
@@ -195,9 +194,9 @@ fun HomeScreen(
                     ) {
                         Icon(Icons.Rounded.Storage, contentDescription = null, tint = ExpressivePink, modifier = Modifier.size(30.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Grant All-Files Storage Access", style = MaterialTheme.typography.titleMedium)
+                            Text("Allow All-Files & Media Access", style = MaterialTheme.typography.titleMedium)
                             Text(
-                                "Tap to unlock full device storage, archive extraction, and native Office editing.",
+                                "Required to view files, photos, videos, archives, and documents in device storage.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -207,10 +206,10 @@ fun HomeScreen(
             }
         }
 
-        // 1. QUICK ACCESS STRIP
+        // Quick Access
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Quick Access", style = MaterialTheme.typography.titleMedium)
+                Text("Quick Access", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(quickAccessItems) { qa ->
                         LiquidGlassCard(
@@ -240,10 +239,15 @@ fun HomeScreen(
             }
         }
 
-        // 2. STORAGES SECTION (Internal + SD/OTG Volumes)
+        // Storages
         item {
+            val ringColors = listOf(
+                MaterialTheme.colorScheme.primary,
+                MaterialTheme.colorScheme.tertiary,
+                MaterialTheme.colorScheme.secondary
+            )
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Storages", style = MaterialTheme.typography.titleMedium)
+                Text("Storages", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
                 volumes.forEach { vol ->
                     val animatedProgress by animateFloatAsState(
                         targetValue = vol.stats.usedFraction,
@@ -269,7 +273,7 @@ fun HomeScreen(
                                         style = Stroke(width = 9.dp.toPx(), cap = StrokeCap.Round)
                                     )
                                     drawArc(
-                                        brush = Brush.sweepGradient(listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary, MaterialTheme.colorScheme.secondary)),
+                                        brush = Brush.sweepGradient(ringColors),
                                         startAngle = -90f,
                                         sweepAngle = animatedProgress * 360f,
                                         useCenter = false,
@@ -310,14 +314,15 @@ fun HomeScreen(
             }
         }
 
-        // 3. CLOUD DRIVES SECTION
+        // Cloud Drives
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Cloud Drives", style = MaterialTheme.typography.titleMedium)
+                Text("Cloud Drives", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(CloudProviderType.entries) { provider ->
                         val accent = Color(provider.accentHex)
-                        val connected = cloudStates[provider]?.isConnected == true
+                        val cfg = cloudStates[provider]
+                        val connected = cfg?.isConnected == true
                         LiquidGlassCard(
                             modifier = Modifier.width(158.dp),
                             tint = accent,
@@ -343,9 +348,11 @@ fun HomeScreen(
                                 }
                                 Text(provider.displayName, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
-                                    if (connected) "Connected" else "Tap to connect",
+                                    if (connected) cfg?.email?.ifBlank { "Connected" } ?: "Connected" else "Tap to sign in",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = if (connected) ExpressiveEmerald else MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = if (connected) ExpressiveEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -354,10 +361,10 @@ fun HomeScreen(
             }
         }
 
-        // 4. SMART CATEGORIES GRID
+        // Categories
         item {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Categories", style = MaterialTheme.typography.titleMedium)
+                Text("Categories", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
                 val cats = listOf(
                     Triple(FileCategory.IMAGES, Icons.Rounded.Image, CatImageColor),
                     Triple(FileCategory.VIDEOS, Icons.Rounded.VideoFile, CatVideoColor),
@@ -399,9 +406,9 @@ fun HomeScreen(
             }
         }
 
-        // 5. RECENT FILES
+        // Recent Files
         if (recentFiles.isNotEmpty()) {
-            item { Text("Recent Files", style = MaterialTheme.typography.titleMedium) }
+            item { Text("Recent Files", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground) }
             items(recentFiles, key = { it.id }) { item ->
                 LiquidGlassCard(
                     modifier = Modifier.fillMaxWidth(),

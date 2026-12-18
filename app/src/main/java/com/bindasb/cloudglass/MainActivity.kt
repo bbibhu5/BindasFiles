@@ -1,6 +1,7 @@
 package com.bindasb.cloudglass
 
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -9,6 +10,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -39,12 +41,16 @@ import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,8 +63,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.bindasb.cloudglass.data.AppearanceSettings
 import com.bindasb.cloudglass.data.LocalFileRepository
 import com.bindasb.cloudglass.data.ThemePreferences
@@ -128,6 +137,7 @@ private fun BindasFilesRoot(
 ) {
     val context = LocalContext.current
     val activity = context as? ComponentActivity
+    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -135,8 +145,9 @@ private fun BindasFilesRoot(
     var activeCategory by remember { mutableStateOf<FileCategory?>(null) }
     var activeBrowserPath by remember { mutableStateOf(LocalFileRepository.rootStoragePath) }
     var activeViewer by remember { mutableStateOf<ActiveViewer?>(null) }
+    var showAllFilesPrompt by remember { mutableStateOf(false) }
 
-    fun checkPermission(): Boolean {
+    fun checkAllFilesPermission(): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             Environment.isExternalStorageManager()
         } else {
@@ -146,33 +157,86 @@ private fun BindasFilesRoot(
         }
     }
 
-    var hasPermission by remember { mutableStateOf(checkPermission()) }
+    var hasPermission by remember { mutableStateOf(checkAllFilesPermission()) }
 
-    val legacyPermLauncher = rememberLauncherForActivityResult(
+    // Refresh permission automatically when returning from Android Settings
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                hasPermission = checkAllFilesPermission()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val mediaPermLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
-    ) { hasPermission = checkPermission() }
+    ) {
+        hasPermission = checkAllFilesPermission()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !Environment.isExternalStorageManager()) {
+            showAllFilesPrompt = true
+        }
+    }
 
     val manageStorageLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
-    ) { hasPermission = checkPermission() }
+    ) {
+        hasPermission = checkAllFilesPermission()
+    }
 
-    fun requestStoragePermission() {
+    fun openAllFilesSettings() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
-                data = Uri.parse("package:${context.packageName}")
+            runCatching {
+                val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {
+                    data = Uri.parse("package:${context.packageName}")
+                }
+                manageStorageLauncher.launch(intent)
+            }.onFailure {
+                manageStorageLauncher.launch(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
             }
-            manageStorageLauncher.launch(intent)
-        } else {
-            legacyPermLauncher.launch(
-                arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        }
+    }
+
+    fun requestPermissionsFlow() {
+        val runtimePerms = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            arrayOf(
+                Manifest.permission.READ_MEDIA_IMAGES,
+                Manifest.permission.READ_MEDIA_VIDEO,
+                Manifest.permission.READ_MEDIA_AUDIO
             )
+        } else {
+            arrayOf(
+                Manifest.permission.READ_EXTERNAL_STORAGE,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE
+            )
+        }
+        mediaPermLauncher.launch(runtimePerms)
+    }
+
+    // Automatically ask for Media & All-Files permissions on first launch if not granted
+    LaunchedEffect(Unit) {
+        if (!checkAllFilesPermission()) {
+            requestPermissionsFlow()
+        }
+    }
+
+    // Step-by-step hardware Back button handling (never exits immediately!)
+    BackHandler(enabled = activeViewer != null || activeCategory != null || selectedTab != MainTab.HOME) {
+        when {
+            activeViewer != null -> activeViewer = null
+            activeCategory != null -> {
+                activeCategory = null
+                selectedTab = MainTab.HOME
+            }
+            selectedTab != MainTab.HOME -> selectedTab = MainTab.HOME
         }
     }
 
     val scannerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
-        if (result.resultCode == ComponentActivity.RESULT_OK) {
+        if (result.resultCode == Activity.RESULT_OK) {
             val scanResult = GmsDocumentScanningResult.fromActivityResultIntent(result.data)
             val pdfUri = scanResult?.pdf?.uri
             if (pdfUri != null) {
@@ -236,8 +300,10 @@ private fun BindasFilesRoot(
                 .statusBarsPadding()
                 .navigationBarsPadding()
         ) {
+            // Main Content Area
             AnimatedContent(
                 targetState = activeViewer,
+                modifier = Modifier.fillMaxSize(),
                 transitionSpec = {
                     (fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) + scaleIn(initialScale = 0.96f)) togetherWith
                         fadeOut(spring(stiffness = Spring.StiffnessMedium))
@@ -256,6 +322,7 @@ private fun BindasFilesRoot(
                 } else {
                     AnimatedContent(
                         targetState = Triple(selectedTab, activeCategory, activeBrowserPath),
+                        modifier = Modifier.fillMaxSize(),
                         transitionSpec = {
                             fadeIn(spring(stiffness = Spring.StiffnessMediumLow)) togetherWith
                                 fadeOut(spring(stiffness = Spring.StiffnessMedium))
@@ -265,7 +332,7 @@ private fun BindasFilesRoot(
                         when (tab) {
                             MainTab.HOME -> HomeScreen(
                                 hasStoragePermission = hasPermission,
-                                onRequestPermission = ::requestStoragePermission,
+                                onRequestPermission = ::openAllFilesSettings,
                                 onOpenPath = { targetPath ->
                                     activeCategory = null
                                     activeBrowserPath = targetPath
@@ -283,6 +350,8 @@ private fun BindasFilesRoot(
                             MainTab.FILES -> FileBrowserScreen(
                                 initialPath = path,
                                 categoryFilter = category,
+                                hasStoragePermission = hasPermission,
+                                onRequestPermission = ::openAllFilesSettings,
                                 onOpenFile = ::openFileInBuiltInViewer,
                                 onShowMessage = ::showMsg
                             )
@@ -296,53 +365,54 @@ private fun BindasFilesRoot(
                             )
                         }
                     }
+                }
+            }
 
-                    // Floating Liquid Glass Pill Bottom Bar
-                    LiquidGlassCard(
+            // Floating Bottom Navigation Bar (anchored cleanly at Alignment.BottomCenter of outer Box!)
+            if (activeViewer == null) {
+                LiquidGlassCard(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                    shape = RoundedCornerShape(36.dp)
+                ) {
+                    Row(
                         modifier = Modifier
-                            .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            .padding(horizontal = 22.dp, vertical = 14.dp),
-                        shape = RoundedCornerShape(36.dp),
-                        elevation = 20.dp
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 10.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceEvenly,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            MainTab.entries.forEach { tab ->
-                                val active = selectedTab == tab
-                                Row(
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else Color.Transparent)
-                                        .clickable {
-                                            if (tab == MainTab.FILES) {
-                                                activeCategory = null
-                                                activeBrowserPath = LocalFileRepository.rootStoragePath
-                                            }
-                                            selectedTab = tab
+                        MainTab.entries.forEach { tab ->
+                            val active = selectedTab == tab
+                            Row(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else Color.Transparent)
+                                    .clickable {
+                                        if (tab == MainTab.FILES) {
+                                            activeCategory = null
+                                            activeBrowserPath = LocalFileRepository.rootStoragePath
                                         }
-                                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = tab.icon,
-                                        contentDescription = tab.label,
-                                        tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                    if (active) {
-                                        Text(
-                                            text = tab.label,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
+                                        selectedTab = tab
                                     }
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = tab.icon,
+                                    contentDescription = tab.label,
+                                    tint = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                if (active) {
+                                    Text(
+                                        text = tab.label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
                                 }
                             }
                         }
@@ -357,5 +427,24 @@ private fun BindasFilesRoot(
                     .padding(bottom = 92.dp)
             )
         }
+    }
+
+    if (showAllFilesPrompt) {
+        AlertDialog(
+            onDismissRequest = { showAllFilesPrompt = false },
+            title = { Text("Allow All-Files Access") },
+            text = {
+                Text("Android requires 'All files access' so Bindas Files can display files (not just folders), photos, videos, archives, and documents in your storage.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showAllFilesPrompt = false
+                    openAllFilesSettings()
+                }) { Text("Open Settings") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAllFilesPrompt = false }) { Text("Later") }
+            }
+        )
     }
 }

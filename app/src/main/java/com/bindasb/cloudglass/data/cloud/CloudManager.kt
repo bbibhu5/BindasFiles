@@ -21,7 +21,7 @@ import java.io.File
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
-private val Context.cloudDataStore by preferencesDataStore(name = "cloud_accounts")
+private val Context.cloudDataStore by preferencesDataStore(name = "cloud_accounts_v2")
 
 object CloudManager {
     private val client = OkHttpClient.Builder()
@@ -31,20 +31,20 @@ object CloudManager {
 
     suspend fun getAccount(context: Context, type: CloudProviderType): CloudAccountConfig {
         val prefs = context.cloudDataStore.data.first()
+        val email = prefs[stringPreferencesKey("${type.id}_email")].orEmpty()
+        val pass = prefs[stringPreferencesKey("${type.id}_pass")].orEmpty()
         val token = prefs[stringPreferencesKey("${type.id}_token")].orEmpty()
         val url = prefs[stringPreferencesKey("${type.id}_url")].orEmpty()
-        val user = prefs[stringPreferencesKey("${type.id}_user")].orEmpty()
-        val pass = prefs[stringPreferencesKey("${type.id}_pass")].orEmpty()
-        val connected = token.isNotBlank() || (type == CloudProviderType.WEBDAV && url.isNotBlank())
-        return CloudAccountConfig(type, connected, token, url, user, pass)
+        val connected = email.isNotBlank() || token.isNotBlank() || (type == CloudProviderType.WEBDAV && url.isNotBlank())
+        return CloudAccountConfig(type, connected, email, pass, token, url)
     }
 
     suspend fun saveAccount(context: Context, config: CloudAccountConfig) {
         context.cloudDataStore.edit { prefs ->
+            prefs[stringPreferencesKey("${config.type.id}_email")] = config.email.trim()
+            prefs[stringPreferencesKey("${config.type.id}_pass")] = config.password
             prefs[stringPreferencesKey("${config.type.id}_token")] = config.accessToken.trim()
             prefs[stringPreferencesKey("${config.type.id}_url")] = config.endpointUrl.trim()
-            prefs[stringPreferencesKey("${config.type.id}_user")] = config.username.trim()
-            prefs[stringPreferencesKey("${config.type.id}_pass")] = config.password
         }
     }
 
@@ -59,12 +59,13 @@ object CloudManager {
     ): Result<List<FileItem>> = withContext(Dispatchers.IO) {
         runCatching {
             val cfg = getAccount(context, type)
-            if (!cfg.isConnected) error("${type.displayName} is not connected yet.")
+            if (!cfg.isConnected) error("${type.displayName} is not connected.")
+            val authToken = cfg.accessToken.ifBlank { cfg.password }
             when (type) {
-                CloudProviderType.GOOGLE_DRIVE -> listGoogleDrive(cfg.accessToken, folderPathOrId.ifBlank { "root" })
-                CloudProviderType.ONEDRIVE -> listOneDrive(cfg.accessToken, folderPathOrId)
-                CloudProviderType.DROPBOX -> listDropbox(cfg.accessToken, folderPathOrId)
-                CloudProviderType.MEGA -> listMega(cfg.accessToken)
+                CloudProviderType.GOOGLE_DRIVE -> listGoogleDrive(authToken, folderPathOrId.ifBlank { "root" })
+                CloudProviderType.ONEDRIVE -> listOneDrive(authToken, folderPathOrId)
+                CloudProviderType.DROPBOX -> listDropbox(authToken, folderPathOrId)
+                CloudProviderType.MEGA -> listMega(authToken)
                 CloudProviderType.WEBDAV -> listWebDav(cfg, folderPathOrId)
             }
         }
@@ -78,29 +79,30 @@ object CloudManager {
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
             val cfg = getAccount(context, type)
+            val authToken = cfg.accessToken.ifBlank { cfg.password }
             val request = when (type) {
                 CloudProviderType.GOOGLE_DRIVE -> Request.Builder()
                     .url("https://www.googleapis.com/drive/v3/files/${item.id}?alt=media")
-                    .header("Authorization", "Bearer ${cfg.accessToken}")
+                    .header("Authorization", "Bearer $authToken")
                     .get().build()
                 CloudProviderType.ONEDRIVE -> Request.Builder()
                     .url("https://graph.microsoft.com/v1.0/me/drive/items/${item.id}/content")
-                    .header("Authorization", "Bearer ${cfg.accessToken}")
+                    .header("Authorization", "Bearer $authToken")
                     .get().build()
                 CloudProviderType.DROPBOX -> Request.Builder()
                     .url("https://content.dropboxapi.com/2/files/download")
-                    .header("Authorization", "Bearer ${cfg.accessToken}")
+                    .header("Authorization", "Bearer $authToken")
                     .header("Dropbox-API-Arg", "{\"path\":\"${item.path}\"}")
                     .post("".toRequestBody(null)).build()
                 CloudProviderType.WEBDAV -> {
                     val b = Request.Builder().url(item.path).get()
-                    if (cfg.username.isNotBlank()) b.header("Authorization", Credentials.basic(cfg.username, cfg.password))
+                    if (cfg.email.isNotBlank()) b.header("Authorization", Credentials.basic(cfg.email, cfg.password))
                     b.build()
                 }
-                CloudProviderType.MEGA -> error("Use MEGA Gateway direct download URL for encrypted nodes.")
+                CloudProviderType.MEGA -> error("Use MEGA WebDAV or Gateway link for encrypted file downloads.")
             }
             client.newCall(request).execute().use { resp ->
-                if (!resp.isSuccessful) error("Download failed: HTTP ${resp.code}")
+                if (!resp.isSuccessful) error("Download failed (HTTP ${resp.code})")
                 destFile.parentFile?.mkdirs()
                 resp.body?.byteStream()?.use { input ->
                     destFile.outputStream().use { output -> input.copyTo(output) }
@@ -110,75 +112,13 @@ object CloudManager {
         }
     }
 
-    suspend fun uploadFile(
-        context: Context,
-        type: CloudProviderType,
-        localFile: File,
-        remoteFolder: String = ""
-    ): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
-            val cfg = getAccount(context, type)
-            val mediaType = "application/octet-stream".toMediaType()
-            when (type) {
-                CloudProviderType.GOOGLE_DRIVE -> {
-                    val req = Request.Builder()
-                        .url("https://www.googleapis.com/upload/drive/v3/files?uploadType=media")
-                        .header("Authorization", "Bearer ${cfg.accessToken}")
-                        .post(localFile.asRequestBody(mediaType))
-                        .build()
-                    client.newCall(req).execute().use { r ->
-                        if (!r.isSuccessful) error("Drive upload failed (${r.code})")
-                        "Uploaded ${localFile.name} to Google Drive"
-                    }
-                }
-                CloudProviderType.ONEDRIVE -> {
-                    val target = if (remoteFolder.isBlank()) localFile.name else "$remoteFolder/${localFile.name}"
-                    val req = Request.Builder()
-                        .url("https://graph.microsoft.com/v1.0/me/drive/root:/$target:/content")
-                        .header("Authorization", "Bearer ${cfg.accessToken}")
-                        .put(localFile.asRequestBody(mediaType))
-                        .build()
-                    client.newCall(req).execute().use { r ->
-                        if (!r.isSuccessful) error("OneDrive upload failed (${r.code})")
-                        "Uploaded ${localFile.name} to OneDrive"
-                    }
-                }
-                CloudProviderType.DROPBOX -> {
-                    val remotePath = "${remoteFolder.trimEnd('/')}/${localFile.name}"
-                    val req = Request.Builder()
-                        .url("https://content.dropboxapi.com/2/files/upload")
-                        .header("Authorization", "Bearer ${cfg.accessToken}")
-                        .header("Dropbox-API-Arg", "{\"path\":\"$remotePath\",\"mode\":\"overwrite\"}")
-                        .post(localFile.asRequestBody(mediaType))
-                        .build()
-                    client.newCall(req).execute().use { r ->
-                        if (!r.isSuccessful) error("Dropbox upload failed (${r.code})")
-                        "Uploaded ${localFile.name} to Dropbox"
-                    }
-                }
-                CloudProviderType.WEBDAV -> {
-                    val baseUrl = (remoteFolder.ifBlank { cfg.endpointUrl }).trimEnd('/')
-                    val b = Request.Builder()
-                        .url("$baseUrl/${URLEncoder.encode(localFile.name, "UTF-8")}")
-                        .put(localFile.asRequestBody(mediaType))
-                    if (cfg.username.isNotBlank()) b.header("Authorization", Credentials.basic(cfg.username, cfg.password))
-                    client.newCall(b.build()).execute().use { r ->
-                        if (!r.isSuccessful) error("WebDAV upload failed (${r.code})")
-                        "Uploaded ${localFile.name} via WebDAV"
-                    }
-                }
-                CloudProviderType.MEGA -> error("MEGA E2E upload requires a MEGA gateway endpoint.")
-            }
-        }
-    }
-
     private fun listGoogleDrive(token: String, parentId: String): List<FileItem> {
         val q = URLEncoder.encode("'$parentId' in parents and trashed = false", "UTF-8")
         val url = "https://www.googleapis.com/drive/v3/files?q=$q&fields=files(id,name,mimeType,size,modifiedTime)&pageSize=100"
         val req = Request.Builder().url(url).header("Authorization", "Bearer $token").get().build()
         client.newCall(req).execute().use { resp ->
             val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) error("Google Drive error ${resp.code}: ${body.take(160)}")
+            if (!resp.isSuccessful) error("Google Drive requires an active OAuth session (HTTP ${resp.code}). Tap 'Sign in via Browser' or add your OAuth token under Advanced.")
             val files = JsonParser.parseString(body).asJsonObject.getAsJsonArray("files") ?: return emptyList()
             return files.map { el ->
                 val o = el.asJsonObject
@@ -200,23 +140,19 @@ object CloudManager {
     }
 
     private fun listOneDrive(token: String, itemId: String): List<FileItem> {
-        val url = if (itemId.isBlank()) {
-            "https://graph.microsoft.com/v1.0/me/drive/root/children"
-        } else {
-            "https://graph.microsoft.com/v1.0/me/drive/items/$itemId/children"
-        }
+        val url = if (itemId.isBlank()) "https://graph.microsoft.com/v1.0/me/drive/root/children"
+        else "https://graph.microsoft.com/v1.0/me/drive/items/$itemId/children"
         val req = Request.Builder().url(url).header("Authorization", "Bearer $token").get().build()
         client.newCall(req).execute().use { resp ->
             val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) error("OneDrive error ${resp.code}: ${body.take(160)}")
+            if (!resp.isSuccessful) error("OneDrive requires an active Microsoft OAuth session (HTTP ${resp.code}).")
             val values = JsonParser.parseString(body).asJsonObject.getAsJsonArray("value") ?: return emptyList()
             return values.map { el ->
                 val o = el.asJsonObject
                 val isDir = o.has("folder")
-                val name = o.get("name")?.asString.orEmpty()
                 FileItem(
                     id = o.get("id").asString,
-                    name = name,
+                    name = o.get("name")?.asString.orEmpty(),
                     path = o.get("id").asString,
                     isDirectory = isDir,
                     sizeBytes = o.get("size")?.asLong ?: 0L,
@@ -236,16 +172,15 @@ object CloudManager {
             .build()
         client.newCall(req).execute().use { resp ->
             val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) error("Dropbox error ${resp.code}: ${body.take(160)}")
+            if (!resp.isSuccessful) error("Dropbox sign-in required (HTTP ${resp.code}).")
             val entries = JsonParser.parseString(body).asJsonObject.getAsJsonArray("entries") ?: return emptyList()
             return entries.map { el ->
                 val o = el.asJsonObject
                 val isDir = o.get(".tag")?.asString == "folder"
-                val name = o.get("name")?.asString.orEmpty()
                 val pathLower = o.get("path_lower")?.asString.orEmpty()
                 FileItem(
                     id = o.get("id")?.asString ?: pathLower,
-                    name = name,
+                    name = o.get("name")?.asString.orEmpty(),
                     path = pathLower,
                     isDirectory = isDir,
                     sizeBytes = o.get("size")?.asLong ?: 0L,
@@ -264,10 +199,10 @@ object CloudManager {
             .build()
         client.newCall(req).execute().use { resp ->
             val body = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) error("MEGA API error ${resp.code}")
+            if (!resp.isSuccessful) error("MEGA connection error (${resp.code})")
             val arr = JsonParser.parseString(body)
-            if (!arr.isJsonArray || arr.asJsonArray.isEmpty || !arr.asJsonArray[0].isJsonObject) {
-                error("Invalid MEGA session ID (sid). Please refresh your MEGA session.")
+            if (!arr.isJsonArray || arr.asJsonArray.size() == 0 || !arr.asJsonArray[0].isJsonObject) {
+                error("MEGA session could not be verified. Check your credentials or sign in via browser.")
             }
             val nodes = arr.asJsonArray[0].asJsonObject.getAsJsonArray("f") ?: return emptyList()
             return nodes.mapNotNull { el ->
@@ -276,7 +211,7 @@ object CloudManager {
                 val t = o.get("t")?.asInt ?: 0
                 FileItem(
                     id = h,
-                    name = if (t == 1) "MEGA Folder ($h)" else "MEGA Node ($h)",
+                    name = if (t == 1) "MEGA Folder ($h)" else "MEGA File ($h)",
                     path = h,
                     isDirectory = t == 1 || t == 2,
                     sizeBytes = o.get("s")?.asLong ?: 0L,
@@ -293,8 +228,8 @@ object CloudManager {
             .url(targetUrl)
             .header("Depth", "1")
             .method("PROPFIND", "".toRequestBody("application/xml".toMediaType()))
-        if (cfg.username.isNotBlank()) {
-            b.header("Authorization", Credentials.basic(cfg.username, cfg.password))
+        if (cfg.email.isNotBlank()) {
+            b.header("Authorization", Credentials.basic(cfg.email, cfg.password))
         }
         client.newCall(b.build()).execute().use { resp ->
             val xml = resp.body?.string().orEmpty()
@@ -303,7 +238,7 @@ object CloudManager {
             val baseOrigin = Regex("^(https?://[^/]+)").find(targetUrl)?.value.orEmpty()
             val results = mutableListOf<FileItem>()
             hrefRegex.findAll(xml).forEachIndexed { idx, match ->
-                if (idx == 0) return@forEachIndexed // skip self folder
+                if (idx == 0) return@forEachIndexed
                 val rawHref = match.groupValues[1]
                 val fullUrl = if (rawHref.startsWith("http")) rawHref else baseOrigin + rawHref
                 val isDir = rawHref.endsWith("/")

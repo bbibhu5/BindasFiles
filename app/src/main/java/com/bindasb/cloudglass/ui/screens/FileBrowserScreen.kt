@@ -1,5 +1,6 @@
 package com.bindasb.cloudglass.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
@@ -73,6 +74,8 @@ import java.io.File
 fun FileBrowserScreen(
     initialPath: String = LocalFileRepository.rootStoragePath,
     categoryFilter: FileCategory? = null,
+    hasStoragePermission: Boolean = true,
+    onRequestPermission: () -> Unit = {},
     onOpenFile: (FileItem) -> Unit,
     onShowMessage: (String) -> Unit
 ) {
@@ -101,7 +104,11 @@ fun FileBrowserScreen(
         }
     }
 
-    LaunchedEffect(currentPath, sortOrder, categoryFilter, searchQuery, settings.showHiddenFiles) {
+    BackHandler(enabled = categoryFilter == null && currentPath != LocalFileRepository.rootStoragePath) {
+        File(currentPath).parentFile?.absolutePath?.let { currentPath = it }
+    }
+
+    LaunchedEffect(currentPath, sortOrder, categoryFilter, searchQuery, settings.showHiddenFiles, hasStoragePermission) {
         reload()
     }
 
