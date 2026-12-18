@@ -204,7 +204,7 @@ fun SettingsScreen(
         item {
             LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Bindas Files v1.8.2", style = MaterialTheme.typography.titleLarge)
+                    Text("Bindas Files v1.8.3", style = MaterialTheme.typography.titleLarge)
                     Text("Created by Bhupati Sahu (Bindas B)", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                     Text(
                         "All-in-one Android File Manager with Light/Dark Monet, Photo/Video/PDF Viewers, ML Kit Scanner, Code Editor, ZIP/RAR/TGZ/7Z/BIN/IMG Extractor, and Native DOC/XLS/PPT Editor.",
