@@ -530,7 +530,7 @@ fun FileBrowserScreen(
             onDismissRequest = { pendingDeletePaths = emptyList() },
             icon = { Icon(Icons.Rounded.Delete, contentDescription = null, tint = ExpressivePink) },
             title = { Text("Delete permanently?") },
-            text = { Text("Are you sure you want to delete "$label"? This cannot be undone.") },
+            text = { Text("Are you sure you want to delete \"$label\"? This cannot be undone.") },
             confirmButton = {
                 TextButton(onClick = {
                     val toDelete = pendingDeletePaths
