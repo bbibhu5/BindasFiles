@@ -24,6 +24,11 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,7 +37,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.bindasb.cloudglass.data.AppearanceSettings
 import com.bindasb.cloudglass.data.ExpressivePalette
+import com.bindasb.cloudglass.data.RootFileEngine
 import com.bindasb.cloudglass.data.ThemeMode
+import com.bindasb.cloudglass.ui.theme.ExpressiveCyan
 import com.bindasb.cloudglass.ui.theme.LiquidGlassCard
 
 @Composable
@@ -40,6 +47,12 @@ fun SettingsScreen(
     settings: AppearanceSettings,
     onUpdateSettings: ((AppearanceSettings) -> AppearanceSettings) -> Unit
 ) {
+    var rootAvailable by remember { mutableStateOf<Boolean?>(null) }
+
+    LaunchedEffect(Unit) {
+        rootAvailable = RootFileEngine.isRootAvailable()
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 115.dp),
@@ -47,12 +60,49 @@ fun SettingsScreen(
     ) {
         item {
             Column {
-                Text("Look & Feel", style = MaterialTheme.typography.headlineLarge)
+                Text("Settings", style = MaterialTheme.typography.headlineLarge)
                 Text(
-                    "Personalize themes, Monet colors, shapes, and layout",
+                    "Explorer Engine, Root, Recycle Bin, Monet Theme & Layout",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+        }
+
+        // Pro Explorer Features (Dual-Pane, Recycle Bin, Root Explorer, Folders First)
+        item {
+            LiquidGlassCard(modifier = Modifier.fillMaxWidth(), tint = ExpressiveCyan) {
+                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Explorer & Power Tools", style = MaterialTheme.typography.titleMedium)
+                    SettingSwitchRow(
+                        title = "Start in Dual-Pane Split View",
+                        subtitle = "Show Pane 1 and Pane 2 side-by-side in Files tab",
+                        checked = settings.dualPaneSplitDefault,
+                        onCheckedChange = { v -> onUpdateSettings { it.copy(dualPaneSplitDefault = v) } }
+                    )
+                    SettingSwitchRow(
+                        title = "Use Recycle Bin",
+                        subtitle = "Move deleted items to .BindasTrash instead of permanent deletion",
+                        checked = settings.useRecycleBin,
+                        onCheckedChange = { v -> onUpdateSettings { it.copy(useRecycleBin = v) } }
+                    )
+                    SettingSwitchRow(
+                        title = "Root Explorer (su / Magisk / KernelSU / APatch)",
+                        subtitle = when (rootAvailable) {
+                            true -> "Root access detected — unlock / system browsing & chmod"
+                            false -> "No su binary detected on this device"
+                            null -> "Checking root availability..."
+                        },
+                        checked = settings.rootExplorerEnabled,
+                        onCheckedChange = { v -> onUpdateSettings { it.copy(rootExplorerEnabled = v) } }
+                    )
+                    SettingSwitchRow(
+                        title = "Keep Folders First",
+                        subtitle = "Always group directories above files when sorting",
+                        checked = settings.foldersFirst,
+                        onCheckedChange = { v -> onUpdateSettings { it.copy(foldersFirst = v) } }
+                    )
+                }
             }
         }
 
@@ -91,7 +141,7 @@ fun SettingsScreen(
             }
         }
 
-        // Material You / Monet Dynamic Color (Light & Dark Monet)
+        // Material You / Monet Dynamic Color
         item {
             LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -204,10 +254,10 @@ fun SettingsScreen(
         item {
             LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Bindas Files v1.8.3", style = MaterialTheme.typography.titleLarge)
+                    Text("Bindas Files v2.0.0", style = MaterialTheme.typography.titleLarge)
                     Text("Created by Bhupati Sahu (Bindas B)", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                     Text(
-                        "All-in-one Android File Manager with Light/Dark Monet, Photo/Video/PDF Viewers, ML Kit Scanner, Code Editor, ZIP/RAR/TGZ/7Z/BIN/IMG Extractor, and Native DOC/XLS/PPT Editor.",
+                        "Dual-Pane File Manager with AES-256 Encryption Vault, Storage Analyzer & Duplicate Finder, Root Explorer & chmod, Batch Rename, App Manager & APK Backup, Built-in Wi-Fi File Server, Recycle Bin, Checksums (MD5/SHA-1/SHA-256), plus Photo/Video/PDF/Office/Code/Archive Viewers & ML Kit Scanner.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

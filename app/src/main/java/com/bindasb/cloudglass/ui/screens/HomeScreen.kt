@@ -17,15 +17,19 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Android
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.Download
@@ -33,17 +37,20 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.PieChart
 import androidx.compose.material.icons.rounded.Screenshot
 import androidx.compose.material.icons.rounded.SdStorage
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VideoFile
+import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,6 +67,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.bindasb.cloudglass.data.BookmarksStore
 import com.bindasb.cloudglass.data.LocalFileRepository
 import com.bindasb.cloudglass.model.FileCategory
 import com.bindasb.cloudglass.model.FileItem
@@ -93,12 +101,16 @@ fun HomeScreen(
     onRequestPermission: () -> Unit,
     onOpenPath: (String) -> Unit,
     onOpenCategory: (FileCategory) -> Unit,
+    onOpenAnalyzer: (AnalyzerTab) -> Unit,
+    onOpenAppManager: () -> Unit,
+    onOpenWifiServer: () -> Unit,
     onOpenSettings: () -> Unit,
     onLaunchScanner: () -> Unit,
     onOpenFile: (FileItem) -> Unit
 ) {
     val context = LocalContext.current
     val volumes = remember { LocalFileRepository.getStorageVolumes(context) }
+    val bookmarks by BookmarksStore.observe(context).collectAsState(initial = emptyList())
     var recentFiles by remember { mutableStateOf<List<FileItem>>(emptyList()) }
 
     val quickAccessItems = remember {
@@ -137,7 +149,7 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = "All-in-One Android File Manager",
+                        text = "Dual-Pane Explorer · Vault · Analyzer",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -271,6 +283,72 @@ fun HomeScreen(
             }
         }
 
+        // Pro Explorer Tools (Solid Explorer Toolbox)
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Explorer Tools", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ToolTile(
+                        title = "Analyzer",
+                        subtitle = "Folders & Dupes",
+                        icon = Icons.Rounded.PieChart,
+                        color = ExpressiveCyan,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onOpenAnalyzer(AnalyzerTab.FOLDERS) }
+                    )
+                    ToolTile(
+                        title = "App Manager",
+                        subtitle = "Backup APKs",
+                        icon = Icons.Rounded.Apps,
+                        color = ExpressiveEmerald,
+                        modifier = Modifier.weight(1f),
+                        onClick = onOpenAppManager
+                    )
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ToolTile(
+                        title = "Wi-Fi Server",
+                        subtitle = "HTTP Transfer",
+                        icon = Icons.Rounded.Wifi,
+                        color = ExpressiveViolet,
+                        modifier = Modifier.weight(1f),
+                        onClick = onOpenWifiServer
+                    )
+                    ToolTile(
+                        title = "Recycle Bin",
+                        subtitle = "Restore Deleted",
+                        icon = Icons.Rounded.DeleteOutline,
+                        color = ExpressivePink,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onOpenAnalyzer(AnalyzerTab.TRASH) }
+                    )
+                }
+            }
+        }
+
+        // Bookmarks (if any saved)
+        if (bookmarks.isNotEmpty()) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Bookmarks", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        items(bookmarks, key = { it.path }) { bm ->
+                            LiquidGlassCard(tint = ExpressiveAmber, onClick = { onOpenPath(bm.path) }) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(Icons.Rounded.Bookmark, contentDescription = null, tint = ExpressiveAmber, modifier = Modifier.size(18.dp))
+                                    Text(bm.title, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // Quick Access — List Style
         item {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -375,6 +453,35 @@ fun HomeScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToolTile(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    color: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    LiquidGlassCard(modifier = modifier, tint = color, onClick = onClick) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier.size(38.dp).clip(RoundedCornerShape(12.dp)).background(color.copy(alpha = 0.24f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = title, tint = color, modifier = Modifier.size(20.dp))
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }

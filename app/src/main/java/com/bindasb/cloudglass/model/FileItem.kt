@@ -5,7 +5,7 @@ import java.util.Locale
 
 enum class FileKind {
     FOLDER, IMAGE, VIDEO, AUDIO, PDF, WORD, EXCEL, POWERPOINT,
-    CODE, TEXT, ARCHIVE, DISK_IMAGE, APK, OTHER
+    CODE, TEXT, ARCHIVE, DISK_IMAGE, APK, ENCRYPTED, OTHER
 }
 
 enum class FileCategory(val title: String) {
@@ -29,7 +29,9 @@ data class FileItem(
     val mimeType: String = "*/*",
     val kind: FileKind = if (isDirectory) FileKind.FOLDER else detectKind(name),
     val cloudProviderId: String? = null,
-    val downloadUrl: String? = null
+    val downloadUrl: String? = null,
+    val permissions: String? = null,
+    val isRootEntry: Boolean = false
 ) {
     val extension: String
         get() = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
@@ -50,6 +52,9 @@ data class FileItem(
 
         fun detectKind(fileName: String): FileKind {
             val lower = fileName.lowercase(Locale.ROOT)
+            if (lower.endsWith(".bindasenc") || lower.endsWith(".sec") || lower.endsWith(".enc")) {
+                return FileKind.ENCRYPTED
+            }
             if (lower.endsWith(".tar.gz") || lower.endsWith(".tar.bz2") || lower.endsWith(".tar.xz")) {
                 return FileKind.ARCHIVE
             }
@@ -67,7 +72,7 @@ data class FileItem(
                 "txt", "md", "log", "ini", "cfg", "properties", "env", "conf" -> FileKind.TEXT
                 "zip", "rar", "tar", "tgz", "gz", "7z", "bz2", "xz", "jar" -> FileKind.ARCHIVE
                 "img", "bin", "iso" -> FileKind.DISK_IMAGE
-                "apk", "apks", "xapk" -> FileKind.APK
+                "apk", "apks", "apkm", "xapk" -> FileKind.APK
                 else -> FileKind.OTHER
             }
         }

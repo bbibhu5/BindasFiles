@@ -9,6 +9,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.provider.Settings
+import android.webkit.MimeTypeMap
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -69,7 +70,6 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
-import android.webkit.MimeTypeMap
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.bindasb.cloudglass.data.AppearanceSettings
@@ -78,19 +78,22 @@ import com.bindasb.cloudglass.data.ThemePreferences
 import com.bindasb.cloudglass.model.FileCategory
 import com.bindasb.cloudglass.model.FileItem
 import com.bindasb.cloudglass.model.FileKind
+import com.bindasb.cloudglass.ui.screens.AnalyzerTab
+import com.bindasb.cloudglass.ui.screens.AppManagerScreen
 import com.bindasb.cloudglass.ui.screens.ArchiveViewerScreen
 import com.bindasb.cloudglass.ui.screens.CodeEditorScreen
 import com.bindasb.cloudglass.ui.screens.FileBrowserScreen
 import com.bindasb.cloudglass.ui.screens.HomeScreen
 import com.bindasb.cloudglass.ui.screens.OfficeEditorScreen
 import com.bindasb.cloudglass.ui.screens.PdfViewerScreen
-import com.bindasb.cloudglass.ui.screens.ScanEditorScreen
 import com.bindasb.cloudglass.ui.screens.PhotoViewerScreen
+import com.bindasb.cloudglass.ui.screens.ScanEditorScreen
 import com.bindasb.cloudglass.ui.screens.SettingsScreen
+import com.bindasb.cloudglass.ui.screens.StorageAnalyzerScreen
 import com.bindasb.cloudglass.ui.screens.VideoViewerScreen
+import com.bindasb.cloudglass.ui.screens.WirelessServerScreen
 import com.bindasb.cloudglass.ui.theme.CloudGlassTheme
 import com.bindasb.cloudglass.ui.theme.LiquidGlassBackdrop
-import com.bindasb.cloudglass.ui.theme.LiquidGlassCard
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
@@ -111,6 +114,9 @@ private sealed class ActiveViewer {
     data class Archive(val path: String) : ActiveViewer()
     data class Office(val path: String) : ActiveViewer()
     data class ScanStudio(val uris: List<Uri>) : ActiveViewer()
+    data class StorageAnalyzer(val tab: AnalyzerTab) : ActiveViewer()
+    data object AppManager : ActiveViewer()
+    data object WifiServer : ActiveViewer()
 }
 
 class MainActivity : ComponentActivity() {
@@ -163,7 +169,6 @@ private fun BindasFilesRoot(
 
     var hasPermission by remember { mutableStateOf(checkAllFilesPermission()) }
 
-    // Refresh permission automatically when returning from Android Settings
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -218,14 +223,12 @@ private fun BindasFilesRoot(
         mediaPermLauncher.launch(runtimePerms)
     }
 
-    // Automatically ask for Media & All-Files permissions on first launch if not granted
     LaunchedEffect(Unit) {
         if (!checkAllFilesPermission()) {
             requestPermissionsFlow()
         }
     }
 
-    // Step-by-step hardware Back button handling (never exits immediately!)
     BackHandler(enabled = activeViewer != null || activeCategory != null || selectedTab != MainTab.HOME) {
         when {
             activeViewer != null -> activeViewer = null
@@ -323,10 +326,16 @@ private fun BindasFilesRoot(
             FileKind.WORD, FileKind.EXCEL, FileKind.POWERPOINT -> activeViewer = ActiveViewer.Office(item.path)
             FileKind.ARCHIVE, FileKind.DISK_IMAGE -> activeViewer = ActiveViewer.Archive(item.path)
             FileKind.CODE, FileKind.TEXT -> activeViewer = ActiveViewer.Code(item.path)
+            FileKind.ENCRYPTED -> {
+                activeCategory = null
+                activeBrowserPath = file.parentFile?.absolutePath ?: LocalFileRepository.rootStoragePath
+                activeViewer = null
+                selectedTab = MainTab.FILES
+                showMsg("Tap the encrypted file in Files to decrypt with your password")
+            }
             else -> openWithSystemApp(file)
         }
     }
-
 
     LiquidGlassBackdrop {
         Box(
@@ -335,7 +344,6 @@ private fun BindasFilesRoot(
                 .statusBarsPadding()
                 .navigationBarsPadding()
         ) {
-            // Main Content Area
             AnimatedContent(
                 targetState = activeViewer,
                 modifier = Modifier.fillMaxSize(),
@@ -357,6 +365,26 @@ private fun BindasFilesRoot(
                             pageUris = viewer.uris,
                             onBack = { activeViewer = null },
                             onSavedPdf = { pdfPath -> activeViewer = ActiveViewer.Pdf(pdfPath) },
+                            onShowMessage = ::showMsg
+                        )
+                        is ActiveViewer.StorageAnalyzer -> StorageAnalyzerScreen(
+                            initialTab = viewer.tab,
+                            onBack = { activeViewer = null },
+                            onOpenFolder = { folderPath ->
+                                activeViewer = null
+                                activeCategory = null
+                                activeBrowserPath = folderPath
+                                selectedTab = MainTab.FILES
+                            },
+                            onOpenFile = ::openFileInBuiltInViewer,
+                            onShowMessage = ::showMsg
+                        )
+                        ActiveViewer.AppManager -> AppManagerScreen(
+                            onBack = { activeViewer = null },
+                            onShowMessage = ::showMsg
+                        )
+                        ActiveViewer.WifiServer -> WirelessServerScreen(
+                            onBack = { activeViewer = null },
                             onShowMessage = ::showMsg
                         )
                     }
@@ -382,6 +410,15 @@ private fun BindasFilesRoot(
                                 onOpenCategory = { cat ->
                                     activeCategory = cat
                                     selectedTab = MainTab.FILES
+                                },
+                                onOpenAnalyzer = { tabArg ->
+                                    activeViewer = ActiveViewer.StorageAnalyzer(tabArg)
+                                },
+                                onOpenAppManager = {
+                                    activeViewer = ActiveViewer.AppManager
+                                },
+                                onOpenWifiServer = {
+                                    activeViewer = ActiveViewer.WifiServer
                                 },
                                 onOpenSettings = { selectedTab = MainTab.SETTINGS },
                                 onLaunchScanner = ::launchDocumentScanner,
@@ -428,7 +465,6 @@ private fun BindasFilesRoot(
                             .height(74.dp)
                             .clip(dockShape)
                     ) {
-                        // Blurred frosted dock backing (Android 12+ real blur, smooth frosted fallback below)
                         Box(
                             modifier = Modifier
                                 .matchParentSize()
@@ -442,7 +478,6 @@ private fun BindasFilesRoot(
                                 )
                                 .blur(28.dp)
                         )
-                        // Subtle top glass sheen
                         Box(
                             modifier = Modifier
                                 .matchParentSize()

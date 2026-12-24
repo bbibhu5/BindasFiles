@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.InsertDriveFile
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Slideshow
 import androidx.compose.material.icons.rounded.TableChart
@@ -77,6 +78,7 @@ fun fileKindIcon(kind: FileKind): ImageVector = when (kind) {
     FileKind.ARCHIVE -> Icons.Rounded.FolderZip
     FileKind.DISK_IMAGE -> Icons.Rounded.DiscFull
     FileKind.APK -> Icons.Rounded.Android
+    FileKind.ENCRYPTED -> Icons.Rounded.Lock
     FileKind.OTHER -> Icons.Rounded.InsertDriveFile
 }
 
@@ -94,6 +96,7 @@ fun fileKindColor(kind: FileKind): Color = when (kind) {
     FileKind.ARCHIVE -> CatArchiveColor
     FileKind.DISK_IMAGE -> ExpressiveViolet
     FileKind.APK -> CatApkColor
+    FileKind.ENCRYPTED -> ExpressivePink
     FileKind.OTHER -> Color(0xFF94A3B8)
 }
 
@@ -111,6 +114,7 @@ fun fileKindGradient(kind: FileKind): List<Color> = when (kind) {
     FileKind.ARCHIVE -> listOf(ExpressiveAmber, Color(0xFFD97706))
     FileKind.DISK_IMAGE -> listOf(ExpressiveViolet, ExpressivePink)
     FileKind.APK -> listOf(ExpressiveEmerald, Color(0xFF22C55E))
+    FileKind.ENCRYPTED -> listOf(ExpressivePink, ExpressiveAmber)
     FileKind.OTHER -> listOf(Color(0xFF64748B), Color(0xFF94A3B8))
 }
 
@@ -139,7 +143,7 @@ fun FileIconBadge(
 ) {
     val context = LocalContext.current
     val apkBitmap = produceState<Bitmap?>(initialValue = null, key1 = item.path, key2 = item.kind) {
-        if (item.kind == FileKind.APK && item.cloudProviderId == null) {
+        if (item.kind == FileKind.APK && item.cloudProviderId == null && item.extension == "apk") {
             val cached = ApkIconCache.get(item.path)
             if (cached != null) {
                 value = cached

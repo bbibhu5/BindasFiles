@@ -1,28 +1,70 @@
-# Bindas Files
+<div align="center">
 
-**Bindas Files** is a fast, all-in-one Android File Manager built with **Material 3 Expressive** design, frosted zero-border cards, a blurred floating bottom dock, and full **Light/Dark Monet** dynamic theming — created by **Bhupati Sahu (Bindas B)**.
+# 📁 Bindas Files
 
-## Features
+### Dual-pane Android file manager with AES-256 Vault, Storage Analyzer, Root Explorer, App Manager, Wi-Fi File Server & built-in media/document editors.
 
-- **Clean Home Hub**: Storage usage rings (Internal Storage + auto-detected SD Card / USB OTG), list-style Quick Access (Downloads, Documents, Camera, Screenshots, Movies, Scans), Categories, and Recent Files.
-- **Full Native File Manager**: Select All, Copy & Move across storages, Rename, Delete with permanent confirmation dialog, Compress to ZIP, Share, Properties, Search, Sort, Grid/List toggle, Hidden Files toggle, native APK installer, and LRU-cached native APK app icons.
-- **Look & Feel Customization (`Settings`)**:
-  - **Theme Modes**: System, Light, Dark, and pure AMOLED Black.
-  - **Light & Dark Monet**: Android 12+ Material You dynamic wallpaper colors + custom Expressive accent palettes.
-  - **Layout & Shape Controls**: Live sliders for card translucency and corner roundness, default Grid/List view, Hidden Files, and smooth animations.
-- **Built-in Viewers, Editors & Tools**:
-  - **Photo Viewer**: Swipe smoothly between photos in the same folder with double-tap/pinch zoom, rotate, share, and file info.
-  - **Video & Audio Player (Media3)**: Playback speed (`0.5x`–`2.0x`), aspect ratio toggle (`FIT`/`ZOOM`/`FILL`), landscape rotation toggle, and screen touch lock.
-  - **Document Scanner & Scan Studio (ML Kit)**: Scan multi-page documents with filters (Original, Magic Color, B&W, Grayscale, Vivid), crop, rotate, and export directly to PDF in your chosen folder.
-  - **PDF Viewer**: Fast native `PdfRenderer` viewer.
-  - **Text & Code Editor**: Syntax highlighting, Find & Replace, Undo/Redo history, symbol bar, font scaling, and unsaved indicator.
-  - **Archive & Disk Image Extractor**: Inspect and extract `ZIP`, `RAR`, `TAR`, `TGZ`, `7Z`, `BZ2`, `GZ`, `.img`, and `.bin` files.
-  - **Native Office Editors**: View and edit `DOC/DOCX` (word count, heading/bullet helpers), `XLS/XLSX/CSV` (live `=SUM/=AVG/=MIN/=MAX` formulas, add rows/columns), and `PPT/PPTX` (add/edit/delete slides).
+[![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)](../../releases)
+[![Design](https://img.shields.io/badge/Design-Material%203%20Expressive-6366F1?style=for-the-badge&logo=materialdesign&logoColor=white)](../../releases)
+[![Vault](https://img.shields.io/badge/Security-AES--256--GCM%20Vault-EC4899?style=for-the-badge)](../../releases)
+[![Release](https://img.shields.io/github/v/release/bbibhu5/BindasFiles?style=for-the-badge&color=38BDF8&label=Latest%20APK)](../../releases)
+[![License](https://img.shields.io/badge/License-MIT-F59E0B?style=for-the-badge)](#license)
 
-## Download
+<br/>
 
-Download the latest signed APK directly from the [GitHub Releases](../../releases) page.
+[![Download Signed APK](https://img.shields.io/badge/%E2%AC%87%EF%B8%8F%20Download%20Signed%20APK-GitHub%20Releases-111827?style=for-the-badge)](../../releases/latest)
 
-## License
+</div>
 
-MIT License — Copyright (c) 2026 **Bhupati Sahu (Bindas B)**.
+---
+
+## ✨ What is Bindas Files?
+
+**Bindas Files** combines Solid Explorer-class dual-pane power tools with frosted zero-border Material 3 Expressive design, a floating blurred dock, and dynamic Monet theming—giving you full control over internal storage, SD/USB drives, root filesystems, archives, and documents in one ad-free Android app.
+
+---
+
+## 🚀 Functions & Capabilities
+
+### 🗂️ Dual-Pane Explorer & Navigation
+- **Dual-Pane & Split View** — Switch between **Pane 1** and **Pane 2** or open them side-by-side to **Copy/Move directly across panes** in one tap.
+- **Interactive Breadcrumbs & Bookmarks** — Jump to any parent directory from the path bar and star favorite folders for instant access on Home.
+- **3 View Modes & 7 Sort Orders** — Toggle **List**, **Compact**, and **3-Column Grid** views with sorting by Name, Size, Date, or File Type and optional *Folders First*.
+- **Batch Rename Engine** — Rename multiple files at once with prefix, suffix, find/replace, auto-numbering, case conversion, and live preview.
+
+### 🔐 Security, Root & Checksums
+- **AES-256-GCM File Vault** — Password-encrypt and decrypt files (`.bindasenc`) locally using PBKDF2-HMAC-SHA256 key derivation.
+- **Root Explorer & `chmod`** — Optional `su` (Magisk / KernelSU / APatch) mode to browse `/`, copy/move/delete system files, and edit UNIX octal permissions.
+- **Hash Checksums & Properties** — Compute **MD5**, **SHA-1**, and **SHA-256** checksums with one-tap copy plus recursive folder size analysis.
+
+### 📊 Storage Analyzer, Apps & Wi-Fi Server
+- **Storage Analyzer & Duplicate Finder** — Inspect top folders by size, largest files, exact SHA-256 duplicate files, and empty folders.
+- **Recycle Bin (`.BindasTrash`)** — Safely trash deleted files with one-tap **Restore** or **Empty Bin** anytime.
+- **Installed App Manager & APK Backup** — Browse user and system apps, extract `.apk` backups to `Documents/BindasFiles/APK_Backups/`, launch, or uninstall.
+- **Built-in Wi-Fi HTTP File Server** — Start a local browser-based server (`port 8888`) to browse, download, and upload files wirelessly from any device on your Wi-Fi.
+
+### 🎬 Built-In Viewers, Editors & Scanner
+- **Media & PDF Viewers** — Swipeable photo gallery, Media3 ExoPlayer video/audio player, and built-in PDF reader.
+- **Archive & Disk Extractor** — Open and extract `ZIP`, `RAR`, `7Z`, `TAR`, `TGZ`, `XZ`, `BZ2`, `IMG`, and `BIN` archives or compress new ZIPs.
+- **Code, Office & Document Scanner** — Syntax-ready code/text editor, native `.docx`/`.xlsx`/`.pptx` editor, and ML Kit multi-page PDF document scanner.
+
+---
+
+## 🧭 App Navigation
+
+| Tab | Purpose |
+| :--- | :--- |
+| **Home** | Storage rings, **Explorer Tools** (Analyzer, App Manager, Wi-Fi Server, Recycle Bin), Bookmarks, Quick Access, Categories, and Recent Files |
+| **Files** | Dual-pane file browser with Split View, breadcrumbs, batch rename, AES-256 vault, Root mode, and cross-pane transfers |
+| **Settings** | Dual-Pane, Recycle Bin, Root Explorer, Light/Dark/AMOLED themes, Monet Dynamic Color, glass transparency, and corner roundness |
+
+---
+
+<div align="center">
+
+### Made with ❤️ by **Bhupati Sahu (Bindas B)**
+
+#### License
+Released under the **MIT License** — Copyright © 2026 **Bhupati Sahu (Bindas B)**.
+
+</div>

@@ -10,7 +10,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
-enum class SortOrder { NAME_ASC, NAME_DESC, SIZE_DESC, DATE_DESC }
+enum class SortOrder(val label: String) {
+    NAME_ASC("Name A–Z"),
+    NAME_DESC("Name Z–A"),
+    SIZE_DESC("Largest First"),
+    SIZE_ASC("Smallest First"),
+    DATE_DESC("Newest First"),
+    DATE_ASC("Oldest First"),
+    TYPE_ASC("File Type")
+}
 
 object LocalFileRepository {
 
@@ -31,13 +39,14 @@ object LocalFileRepository {
     suspend fun listDirectory(
         path: String,
         sortOrder: SortOrder = SortOrder.NAME_ASC,
-        showHidden: Boolean = false
+        showHidden: Boolean = false,
+        foldersFirst: Boolean = true
     ): List<FileItem> = withContext(Dispatchers.IO) {
         val dir = File(path)
         val raw = dir.listFiles()?.toList().orEmpty()
             .filter { showHidden || !it.name.startsWith(".") }
             .map { FileItem.fromLocalFile(it) }
-        sortFiles(raw, sortOrder)
+        sortFiles(raw, sortOrder, foldersFirst)
     }
 
     suspend fun searchFiles(
@@ -103,6 +112,21 @@ object LocalFileRepository {
                 }
             }
         list.sortedByDescending { it.lastModified }.take(limit)
+    }
+
+    suspend fun computeFolderStats(path: String): Pair<Long, Int> = withContext(Dispatchers.IO) {
+        val dir = File(path)
+        if (!dir.exists()) return@withContext (0L to 0)
+        if (dir.isFile) return@withContext (dir.length() to 1)
+        var bytes = 0L
+        var count = 0
+        dir.walkTopDown().maxDepth(6).forEach { f ->
+            if (f.isFile) {
+                bytes += f.length()
+                count++
+            }
+        }
+        bytes to count
     }
 
     suspend fun createFolder(parentPath: String, name: String): Result<File> = withContext(Dispatchers.IO) {
@@ -182,14 +206,18 @@ object LocalFileRepository {
             }
         }
 
-    private fun sortFiles(files: List<FileItem>, order: SortOrder): List<FileItem> {
-        val comparator = when (order) {
-            SortOrder.NAME_ASC -> compareBy<FileItem>({ !it.isDirectory }, { it.name.lowercase() })
-            SortOrder.NAME_DESC -> compareBy<FileItem>({ !it.isDirectory }).thenByDescending { it.name.lowercase() }
-            SortOrder.SIZE_DESC -> compareBy<FileItem>({ !it.isDirectory }).thenByDescending { it.sizeBytes }
-            SortOrder.DATE_DESC -> compareBy<FileItem>({ !it.isDirectory }).thenByDescending { it.lastModified }
+    fun sortFiles(files: List<FileItem>, order: SortOrder, foldersFirst: Boolean = true): List<FileItem> {
+        val base: Comparator<FileItem> = when (order) {
+            SortOrder.NAME_ASC -> compareBy { it.name.lowercase() }
+            SortOrder.NAME_DESC -> compareByDescending { it.name.lowercase() }
+            SortOrder.SIZE_DESC -> compareByDescending { it.sizeBytes }
+            SortOrder.SIZE_ASC -> compareBy { it.sizeBytes }
+            SortOrder.DATE_DESC -> compareByDescending { it.lastModified }
+            SortOrder.DATE_ASC -> compareBy { it.lastModified }
+            SortOrder.TYPE_ASC -> compareBy<FileItem> { it.extension }.thenBy { it.name.lowercase() }
         }
-        return files.sortedWith(comparator)
+        val finalComparator = if (foldersFirst) compareBy<FileItem> { !it.isDirectory }.then(base) else base
+        return files.sortedWith(finalComparator)
     }
 
     data class StorageVolumeInfo(

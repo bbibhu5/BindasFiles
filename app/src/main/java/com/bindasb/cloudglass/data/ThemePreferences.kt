@@ -40,7 +40,11 @@ data class AppearanceSettings(
     val cornerRadiusDp: Int = 26,          // 16..34 dp
     val defaultGridView: Boolean = false,
     val showHiddenFiles: Boolean = false,
-    val expressiveAnimations: Boolean = true
+    val expressiveAnimations: Boolean = true,
+    val useRecycleBin: Boolean = true,
+    val rootExplorerEnabled: Boolean = false,
+    val dualPaneSplitDefault: Boolean = false,
+    val foldersFirst: Boolean = true
 )
 
 object ThemePreferences {
@@ -52,6 +56,10 @@ object ThemePreferences {
     private val KEY_GRID = booleanPreferencesKey("default_grid")
     private val KEY_HIDDEN = booleanPreferencesKey("show_hidden")
     private val KEY_ANIM = booleanPreferencesKey("expressive_anim")
+    private val KEY_TRASH = booleanPreferencesKey("use_recycle_bin")
+    private val KEY_ROOT = booleanPreferencesKey("root_explorer")
+    private val KEY_SPLIT = booleanPreferencesKey("dual_pane_split")
+    private val KEY_FOLDERS_FIRST = booleanPreferencesKey("folders_first")
 
     fun observe(context: Context): Flow<AppearanceSettings> =
         context.settingsDataStore.data.map { p ->
@@ -65,7 +73,11 @@ object ThemePreferences {
                 cornerRadiusDp = (p[KEY_CORNER] ?: 26).coerceIn(16, 34),
                 defaultGridView = p[KEY_GRID] ?: false,
                 showHiddenFiles = p[KEY_HIDDEN] ?: false,
-                expressiveAnimations = p[KEY_ANIM] ?: true
+                expressiveAnimations = p[KEY_ANIM] ?: true,
+                useRecycleBin = p[KEY_TRASH] ?: true,
+                rootExplorerEnabled = p[KEY_ROOT] ?: false,
+                dualPaneSplitDefault = p[KEY_SPLIT] ?: false,
+                foldersFirst = p[KEY_FOLDERS_FIRST] ?: true
             )
         }
 
@@ -79,7 +91,11 @@ object ThemePreferences {
                 cornerRadiusDp = p[KEY_CORNER] ?: 26,
                 defaultGridView = p[KEY_GRID] ?: false,
                 showHiddenFiles = p[KEY_HIDDEN] ?: false,
-                expressiveAnimations = p[KEY_ANIM] ?: true
+                expressiveAnimations = p[KEY_ANIM] ?: true,
+                useRecycleBin = p[KEY_TRASH] ?: true,
+                rootExplorerEnabled = p[KEY_ROOT] ?: false,
+                dualPaneSplitDefault = p[KEY_SPLIT] ?: false,
+                foldersFirst = p[KEY_FOLDERS_FIRST] ?: true
             )
             val next = transform(current)
             p[KEY_THEME_MODE] = next.themeMode.name
@@ -90,6 +106,10 @@ object ThemePreferences {
             p[KEY_GRID] = next.defaultGridView
             p[KEY_HIDDEN] = next.showHiddenFiles
             p[KEY_ANIM] = next.expressiveAnimations
+            p[KEY_TRASH] = next.useRecycleBin
+            p[KEY_ROOT] = next.rootExplorerEnabled
+            p[KEY_SPLIT] = next.dualPaneSplitDefault
+            p[KEY_FOLDERS_FIRST] = next.foldersFirst
         }
     }
 }
