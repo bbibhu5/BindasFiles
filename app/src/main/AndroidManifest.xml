@@ -30,11 +30,33 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
             android:theme="@style/Theme.CloudGlassFiles">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!-- OAuth 2.0 Redirect URI for OneDrive & Dropbox -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="bindasfiles"
+                    android:host="oauth"
+                    android:pathPrefix="/callback" />
+            </intent-filter>
+
+            <!-- OAuth 2.0 Redirect URI for Google Drive (Android native scheme) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="com.bindasb.cloudglass"
+                    android:path="/oauth2redirect" />
             </intent-filter>
         </activity>
 
@@ -44,7 +66,7 @@
             android:exported="false"
             android:grantUriPermissions="true">
             <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:name="androidx.core.content.FileProvider_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
     </application>

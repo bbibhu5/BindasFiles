@@ -359,7 +359,7 @@ fun HomeScreen(
                                 }
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(acc.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text("${acc.provider.displayName} · ${acc.provider.protocolLabel}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(acc.accountEmail.ifBlank { "${acc.provider.displayName} · ${acc.provider.protocolLabel}" }, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                                 IconButton(onClick = {
                                     scope.launch { CloudConnectionStore.delete(context, acc.id) }

@@ -254,7 +254,7 @@ fun SettingsScreen(
         item {
             LiquidGlassCard(modifier = Modifier.fillMaxWidth()) {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Bindas Files v2.1.0", style = MaterialTheme.typography.titleLarge)
+                    Text("Bindas Files v2.2.0", style = MaterialTheme.typography.titleLarge)
                     Text("Created by Bhupati Sahu (Bindas B)", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                     Text(
                         "Dual-Pane File Manager with Cloud & Network Connections (Google Drive, OneDrive, Dropbox, Nextcloud, ownCloud, Koofr, Yandex, pCloud, WebDAV & FTP), AES-256 Vault, Storage Analyzer, Root Explorer, Batch Rename, App Manager, Wi-Fi File Server & built-in viewers.",

@@ -76,6 +76,7 @@ import com.bindasb.cloudglass.data.AppearanceSettings
 import com.bindasb.cloudglass.data.LocalFileRepository
 import com.bindasb.cloudglass.data.ThemePreferences
 import com.bindasb.cloudglass.data.cloud.CloudAccount
+import com.bindasb.cloudglass.data.cloud.CloudOAuthEngine
 import com.bindasb.cloudglass.model.FileCategory
 import com.bindasb.cloudglass.model.FileItem
 import com.bindasb.cloudglass.model.FileKind
@@ -127,6 +128,7 @@ private sealed class ActiveViewer {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CloudOAuthEngine.onOAuthRedirect(intent?.data)
         enableEdgeToEdge()
         setContent {
             val context = LocalContext.current
@@ -142,6 +144,12 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        CloudOAuthEngine.onOAuthRedirect(intent.data)
     }
 }
 

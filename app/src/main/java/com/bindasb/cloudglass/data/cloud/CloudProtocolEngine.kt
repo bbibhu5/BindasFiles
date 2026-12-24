@@ -1,5 +1,8 @@
 package com.bindasb.cloudglass.data.cloud
 
+import android.content.Context
+import android.net.Uri
+import android.provider.DocumentsContract
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -31,80 +34,91 @@ import java.net.URLEncoder
  */
 object CloudProtocolEngine {
 
-    suspend fun testConnection(account: CloudAccount): Result<Int> = withContext(Dispatchers.IO) {
+    suspend fun testConnection(account: CloudAccount, context: Context? = null): Result<Int> = withContext(Dispatchers.IO) {
         val startPath = when (account.provider) {
             CloudProviderType.GOOGLE_DRIVE -> "root"
             CloudProviderType.DROPBOX -> ""
+            CloudProviderType.SAF_CLOUD -> ""
             else -> account.rootPath.ifBlank { "/" }
         }
-        listFolder(account, startPath).map { it.size }
+        listFolder(account, startPath, context).map { it.size }
     }
 
-    suspend fun listFolder(account: CloudAccount, folderIdOrPath: String): Result<List<CloudFileEntry>> =
+    suspend fun listFolder(account: CloudAccount, folderIdOrPath: String, context: Context? = null): Result<List<CloudFileEntry>> =
         withContext(Dispatchers.IO) {
             runCatching {
-                when (account.provider) {
-                    CloudProviderType.GOOGLE_DRIVE -> listGoogleDrive(account, folderIdOrPath.ifBlank { "root" })
-                    CloudProviderType.DROPBOX -> listDropbox(account, if (folderIdOrPath == "/") "" else folderIdOrPath)
-                    CloudProviderType.ONEDRIVE -> listOneDrive(account, folderIdOrPath)
-                    CloudProviderType.FTP -> listFtp(account, folderIdOrPath.ifBlank { "/" })
-                    else -> listWebDav(account, folderIdOrPath.ifBlank { "/" })
+                val fresh = CloudOAuthEngine.refreshTokenIfNeeded(context, account)
+                when (fresh.provider) {
+                    CloudProviderType.GOOGLE_DRIVE -> listGoogleDrive(fresh, folderIdOrPath.ifBlank { "root" })
+                    CloudProviderType.DROPBOX -> listDropbox(fresh, if (folderIdOrPath == "/") "" else folderIdOrPath)
+                    CloudProviderType.ONEDRIVE -> listOneDrive(fresh, folderIdOrPath)
+                    CloudProviderType.FTP -> listFtp(fresh, folderIdOrPath.ifBlank { "/" })
+                    CloudProviderType.SAF_CLOUD -> listSaf(requireNotNull(context) { "Context required for System Drive" }, fresh, folderIdOrPath)
+                    else -> listWebDav(fresh, folderIdOrPath.ifBlank { "/" })
                 }.sortedWith(compareBy<CloudFileEntry>({ !it.isDirectory }, { it.name.lowercase() }))
             }
         }
 
-    suspend fun downloadFile(account: CloudAccount, entry: CloudFileEntry, destFile: File): Result<File> =
+    suspend fun downloadFile(account: CloudAccount, entry: CloudFileEntry, destFile: File, context: Context? = null): Result<File> =
         withContext(Dispatchers.IO) {
             runCatching {
+                val fresh = CloudOAuthEngine.refreshTokenIfNeeded(context, account)
                 destFile.parentFile?.mkdirs()
-                when (account.provider) {
-                    CloudProviderType.GOOGLE_DRIVE -> downloadGoogleDrive(account, entry, destFile)
-                    CloudProviderType.DROPBOX -> downloadDropbox(account, entry, destFile)
-                    CloudProviderType.ONEDRIVE -> downloadOneDrive(account, entry, destFile)
-                    CloudProviderType.FTP -> downloadFtp(account, entry, destFile)
-                    else -> downloadWebDav(account, entry, destFile)
+                when (fresh.provider) {
+                    CloudProviderType.GOOGLE_DRIVE -> downloadGoogleDrive(fresh, entry, destFile)
+                    CloudProviderType.DROPBOX -> downloadDropbox(fresh, entry, destFile)
+                    CloudProviderType.ONEDRIVE -> downloadOneDrive(fresh, entry, destFile)
+                    CloudProviderType.FTP -> downloadFtp(fresh, entry, destFile)
+                    CloudProviderType.SAF_CLOUD -> downloadSaf(requireNotNull(context) { "Context required" }, entry, destFile)
+                    else -> downloadWebDav(fresh, entry, destFile)
                 }
                 destFile
             }
         }
 
-    suspend fun uploadFile(account: CloudAccount, parentIdOrPath: String, localFile: File): Result<Unit> =
+    suspend fun uploadFile(account: CloudAccount, parentIdOrPath: String, localFile: File, context: Context? = null): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
-                when (account.provider) {
-                    CloudProviderType.GOOGLE_DRIVE -> uploadGoogleDrive(account, parentIdOrPath.ifBlank { "root" }, localFile)
-                    CloudProviderType.DROPBOX -> uploadDropbox(account, if (parentIdOrPath == "/") "" else parentIdOrPath, localFile)
-                    CloudProviderType.ONEDRIVE -> uploadOneDrive(account, parentIdOrPath, localFile)
-                    CloudProviderType.FTP -> uploadFtp(account, parentIdOrPath.ifBlank { "/" }, localFile)
-                    else -> uploadWebDav(account, parentIdOrPath.ifBlank { "/" }, localFile)
+                val fresh = CloudOAuthEngine.refreshTokenIfNeeded(context, account)
+                when (fresh.provider) {
+                    CloudProviderType.GOOGLE_DRIVE -> uploadGoogleDrive(fresh, parentIdOrPath.ifBlank { "root" }, localFile)
+                    CloudProviderType.DROPBOX -> uploadDropbox(fresh, if (parentIdOrPath == "/") "" else parentIdOrPath, localFile)
+                    CloudProviderType.ONEDRIVE -> uploadOneDrive(fresh, parentIdOrPath, localFile)
+                    CloudProviderType.FTP -> uploadFtp(fresh, parentIdOrPath.ifBlank { "/" }, localFile)
+                    CloudProviderType.SAF_CLOUD -> uploadSaf(requireNotNull(context) { "Context required" }, fresh, parentIdOrPath, localFile)
+                    else -> uploadWebDav(fresh, parentIdOrPath.ifBlank { "/" }, localFile)
                 }
                 Unit
             }
         }
 
-    suspend fun createFolder(account: CloudAccount, parentIdOrPath: String, name: String): Result<Unit> =
+    suspend fun createFolder(account: CloudAccount, parentIdOrPath: String, name: String, context: Context? = null): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
-                when (account.provider) {
-                    CloudProviderType.GOOGLE_DRIVE -> createFolderGoogleDrive(account, parentIdOrPath.ifBlank { "root" }, name)
-                    CloudProviderType.DROPBOX -> createFolderDropbox(account, if (parentIdOrPath == "/") "" else parentIdOrPath, name)
-                    CloudProviderType.ONEDRIVE -> createFolderOneDrive(account, parentIdOrPath, name)
-                    CloudProviderType.FTP -> createFolderFtp(account, parentIdOrPath.ifBlank { "/" }, name)
-                    else -> createFolderWebDav(account, parentIdOrPath.ifBlank { "/" }, name)
+                val fresh = CloudOAuthEngine.refreshTokenIfNeeded(context, account)
+                when (fresh.provider) {
+                    CloudProviderType.GOOGLE_DRIVE -> createFolderGoogleDrive(fresh, parentIdOrPath.ifBlank { "root" }, name)
+                    CloudProviderType.DROPBOX -> createFolderDropbox(fresh, if (parentIdOrPath == "/") "" else parentIdOrPath, name)
+                    CloudProviderType.ONEDRIVE -> createFolderOneDrive(fresh, parentIdOrPath, name)
+                    CloudProviderType.FTP -> createFolderFtp(fresh, parentIdOrPath.ifBlank { "/" }, name)
+                    CloudProviderType.SAF_CLOUD -> createFolderSaf(requireNotNull(context) { "Context required" }, fresh, parentIdOrPath, name)
+                    else -> createFolderWebDav(fresh, parentIdOrPath.ifBlank { "/" }, name)
                 }
                 Unit
             }
         }
 
-    suspend fun deleteEntry(account: CloudAccount, entry: CloudFileEntry): Result<Unit> =
+    suspend fun deleteEntry(account: CloudAccount, entry: CloudFileEntry, context: Context? = null): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
-                when (account.provider) {
-                    CloudProviderType.GOOGLE_DRIVE -> deleteGoogleDrive(account, entry)
-                    CloudProviderType.DROPBOX -> deleteDropbox(account, entry)
-                    CloudProviderType.ONEDRIVE -> deleteOneDrive(account, entry)
-                    CloudProviderType.FTP -> deleteFtp(account, entry)
-                    else -> deleteWebDav(account, entry)
+                val fresh = CloudOAuthEngine.refreshTokenIfNeeded(context, account)
+                when (fresh.provider) {
+                    CloudProviderType.GOOGLE_DRIVE -> deleteGoogleDrive(fresh, entry)
+                    CloudProviderType.DROPBOX -> deleteDropbox(fresh, entry)
+                    CloudProviderType.ONEDRIVE -> deleteOneDrive(fresh, entry)
+                    CloudProviderType.FTP -> deleteFtp(fresh, entry)
+                    CloudProviderType.SAF_CLOUD -> deleteSaf(requireNotNull(context) { "Context required" }, entry)
+                    else -> deleteWebDav(fresh, entry)
                 }
                 Unit
             }
@@ -699,6 +713,87 @@ object CloudProtocolEngine {
             return if (text.isBlank()) JSONObject() else JSONObject(text)
         } finally {
             conn.disconnect()
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // Android System Cloud / Storage Access Framework (DocumentsContract)
+    // -------------------------------------------------------------------------
+
+    private fun listSaf(context: Context, account: CloudAccount, parentDocId: String): List<CloudFileEntry> {
+        val treeUri = Uri.parse(account.safTreeUri)
+        val docId = parentDocId.ifBlank { DocumentsContract.getTreeDocumentId(treeUri) }
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, docId)
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_SIZE,
+            DocumentsContract.Document.COLUMN_LAST_MODIFIED
+        )
+        val out = mutableListOf<CloudFileEntry>()
+        context.contentResolver.query(childrenUri, projection, null, null, null)?.use { c ->
+            val idIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+            val nameIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            val mimeIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+            val sizeIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+            val modIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+            while (c.moveToNext()) {
+                val cid = if (idIdx >= 0) c.getString(idIdx) ?: "" else ""
+                val cname = if (nameIdx >= 0) c.getString(nameIdx) ?: "" else ""
+                val mime = if (mimeIdx >= 0) c.getString(mimeIdx) ?: "*/*" else "*/*"
+                val size = if (sizeIdx >= 0 && !c.isNull(sizeIdx)) c.getLong(sizeIdx) else 0L
+                val mod = if (modIdx >= 0 && !c.isNull(modIdx)) c.getLong(modIdx) else 0L
+                val isDir = mime == DocumentsContract.Document.MIME_TYPE_DIR
+                val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, cid).toString()
+                if (cname.isNotBlank()) {
+                    out.add(
+                        CloudFileEntry(
+                            id = docUri,
+                            name = cname,
+                            remotePath = cid,
+                            isDirectory = isDir,
+                            sizeBytes = size,
+                            lastModified = mod,
+                            mimeType = mime
+                        )
+                    )
+                }
+            }
+        }
+        return out
+    }
+
+    private fun downloadSaf(context: Context, entry: CloudFileEntry, destFile: File) {
+        val docUri = Uri.parse(entry.id)
+        context.contentResolver.openInputStream(docUri)?.use { inp ->
+            FileOutputStream(destFile).use { out -> inp.copyTo(out, 32 * 1024) }
+        } ?: error("Cannot open stream for ${entry.name}")
+    }
+
+    private fun uploadSaf(context: Context, account: CloudAccount, parentDocId: String, localFile: File) {
+        val treeUri = Uri.parse(account.safTreeUri)
+        val pid = parentDocId.ifBlank { DocumentsContract.getTreeDocumentId(treeUri) }
+        val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, pid)
+        val created = DocumentsContract.createDocument(context.contentResolver, parentUri, "application/octet-stream", localFile.name)
+            ?: error("Could not create document ${localFile.name}")
+        context.contentResolver.openOutputStream(created)?.use { out ->
+            FileInputStream(localFile).use { inp -> inp.copyTo(out, 32 * 1024) }
+        } ?: error("Could not write to ${localFile.name}")
+    }
+
+    private fun createFolderSaf(context: Context, account: CloudAccount, parentDocId: String, name: String) {
+        val treeUri = Uri.parse(account.safTreeUri)
+        val pid = parentDocId.ifBlank { DocumentsContract.getTreeDocumentId(treeUri) }
+        val parentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, pid)
+        DocumentsContract.createDocument(context.contentResolver, parentUri, DocumentsContract.Document.MIME_TYPE_DIR, name)
+            ?: error("Could not create folder $name")
+    }
+
+    private fun deleteSaf(context: Context, entry: CloudFileEntry) {
+        val docUri = Uri.parse(entry.id)
+        if (!DocumentsContract.deleteDocument(context.contentResolver, docUri)) {
+            error("Could not delete ${entry.name}")
         }
     }
 }
