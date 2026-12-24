@@ -2,12 +2,12 @@
 
 # 📁 Bindas Files
 
-### Dual-pane Android file manager with AES-256 Vault, Storage Analyzer, Root Explorer, App Manager, Wi-Fi File Server & built-in media/document editors.
+### Dual-pane Android file manager with Cloud & Network Connections, AES-256 Vault, Storage Analyzer, Root Explorer, App Manager & built-in editors.
 
 [![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B-3DDC84?style=for-the-badge&logo=android&logoColor=white)](../../releases)
 [![Design](https://img.shields.io/badge/Design-Material%203%20Expressive-6366F1?style=for-the-badge&logo=materialdesign&logoColor=white)](../../releases)
-[![Vault](https://img.shields.io/badge/Security-AES--256--GCM%20Vault-EC4899?style=for-the-badge)](../../releases)
-[![Release](https://img.shields.io/github/v/release/bbibhu5/BindasFiles?style=for-the-badge&color=38BDF8&label=Latest%20APK)](../../releases)
+[![Cloud](https://img.shields.io/badge/Cloud-10%20Providers%20%E2%80%A2%20WebDAV%20%E2%80%A2%20FTP-38BDF8?style=for-the-badge)](../../releases)
+[![Release](https://img.shields.io/github/v/release/bbibhu5/BindasFiles?style=for-the-badge&color=EC4899&label=Latest%20APK)](../../releases)
 [![License](https://img.shields.io/badge/License-MIT-F59E0B?style=for-the-badge)](#license)
 
 <br/>
@@ -20,11 +20,15 @@
 
 ## ✨ What is Bindas Files?
 
-**Bindas Files** combines Solid Explorer-class dual-pane power tools with frosted zero-border Material 3 Expressive design, a floating blurred dock, and dynamic Monet theming—giving you full control over internal storage, SD/USB drives, root filesystems, archives, and documents in one ad-free Android app.
+**Bindas Files** combines Solid Explorer-class dual-pane power tools and cloud storage management with frosted zero-border Material 3 Expressive design, a floating blurred dock, and dynamic Monet theming—giving you full control over internal storage, SD/USB drives, cloud drives, FTP/WebDAV servers, root filesystems, archives, and documents in one ad-free Android app.
 
 ---
 
 ## 🚀 Functions & Capabilities
+
+### ☁️ Cloud & Network Connections
+- **10 Built-In Providers** — Connect **Google Drive**, **OneDrive**, **Dropbox**, **Nextcloud**, **ownCloud**, **Koofr**, **Yandex Disk**, **pCloud**, **WebDAV**, and **FTP Servers** via a guided setup wizard with **Test Connection**.
+- **Full Remote File Operations** — Browse cloud folders, upload files from your phone, download to `Downloads/BindasCloud/`, create folders, delete files, and tap any cloud file to open it directly in the built-in viewers.
 
 ### 🗂️ Dual-Pane Explorer & Navigation
 - **Dual-Pane & Split View** — Switch between **Pane 1** and **Pane 2** or open them side-by-side to **Copy/Move directly across panes** in one tap.
@@ -54,7 +58,7 @@
 
 | Tab | Purpose |
 | :--- | :--- |
-| **Home** | Storage rings, **Explorer Tools** (Analyzer, App Manager, Wi-Fi Server, Recycle Bin), Bookmarks, Quick Access, Categories, and Recent Files |
+| **Home** | Storage rings, **Cloud & Network** drives, **Explorer Tools** (Analyzer, App Manager, Wi-Fi Server, Recycle Bin), Bookmarks, Quick Access, Categories, and Recent Files |
 | **Files** | Dual-pane file browser with Split View, breadcrumbs, batch rename, AES-256 vault, Root mode, and cross-pane transfers |
 | **Settings** | Dual-Pane, Recycle Bin, Root Explorer, Light/Dark/AMOLED themes, Monet Dynamic Color, glass transparency, and corner roundness |
 

@@ -75,12 +75,15 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.bindasb.cloudglass.data.AppearanceSettings
 import com.bindasb.cloudglass.data.LocalFileRepository
 import com.bindasb.cloudglass.data.ThemePreferences
+import com.bindasb.cloudglass.data.cloud.CloudAccount
 import com.bindasb.cloudglass.model.FileCategory
 import com.bindasb.cloudglass.model.FileItem
 import com.bindasb.cloudglass.model.FileKind
 import com.bindasb.cloudglass.ui.screens.AnalyzerTab
 import com.bindasb.cloudglass.ui.screens.AppManagerScreen
 import com.bindasb.cloudglass.ui.screens.ArchiveViewerScreen
+import com.bindasb.cloudglass.ui.screens.CloudBrowserScreen
+import com.bindasb.cloudglass.ui.screens.CloudWizardScreen
 import com.bindasb.cloudglass.ui.screens.CodeEditorScreen
 import com.bindasb.cloudglass.ui.screens.FileBrowserScreen
 import com.bindasb.cloudglass.ui.screens.HomeScreen
@@ -117,6 +120,8 @@ private sealed class ActiveViewer {
     data class StorageAnalyzer(val tab: AnalyzerTab) : ActiveViewer()
     data object AppManager : ActiveViewer()
     data object WifiServer : ActiveViewer()
+    data object CloudWizard : ActiveViewer()
+    data class CloudBrowser(val account: CloudAccount) : ActiveViewer()
 }
 
 class MainActivity : ComponentActivity() {
@@ -387,6 +392,17 @@ private fun BindasFilesRoot(
                             onBack = { activeViewer = null },
                             onShowMessage = ::showMsg
                         )
+                        ActiveViewer.CloudWizard -> CloudWizardScreen(
+                            onBack = { activeViewer = null },
+                            onSaved = { acc -> activeViewer = ActiveViewer.CloudBrowser(acc) },
+                            onShowMessage = ::showMsg
+                        )
+                        is ActiveViewer.CloudBrowser -> CloudBrowserScreen(
+                            account = viewer.account,
+                            onBack = { activeViewer = null },
+                            onOpenDownloadedFile = ::openFileInBuiltInViewer,
+                            onShowMessage = ::showMsg
+                        )
                     }
                 } else {
                     AnimatedContent(
@@ -419,6 +435,12 @@ private fun BindasFilesRoot(
                                 },
                                 onOpenWifiServer = {
                                     activeViewer = ActiveViewer.WifiServer
+                                },
+                                onAddCloud = {
+                                    activeViewer = ActiveViewer.CloudWizard
+                                },
+                                onOpenCloud = { account ->
+                                    activeViewer = ActiveViewer.CloudBrowser(account)
                                 },
                                 onOpenSettings = { selectedTab = MainTab.SETTINGS },
                                 onLaunchScanner = ::launchDocumentScanner,

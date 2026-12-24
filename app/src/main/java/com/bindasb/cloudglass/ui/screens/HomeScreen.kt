@@ -22,12 +22,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
@@ -46,14 +48,17 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VideoFile
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -69,6 +74,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.bindasb.cloudglass.data.BookmarksStore
 import com.bindasb.cloudglass.data.LocalFileRepository
+import com.bindasb.cloudglass.data.cloud.CloudAccount
+import com.bindasb.cloudglass.data.cloud.CloudConnectionStore
 import com.bindasb.cloudglass.model.FileCategory
 import com.bindasb.cloudglass.model.FileItem
 import com.bindasb.cloudglass.ui.components.FileIconBadge
@@ -85,6 +92,7 @@ import com.bindasb.cloudglass.ui.theme.ExpressiveEmerald
 import com.bindasb.cloudglass.ui.theme.ExpressivePink
 import com.bindasb.cloudglass.ui.theme.ExpressiveViolet
 import com.bindasb.cloudglass.ui.theme.LiquidGlassCard
+import kotlinx.coroutines.launch
 import java.io.File
 
 private data class QuickAccessItem(
@@ -104,13 +112,17 @@ fun HomeScreen(
     onOpenAnalyzer: (AnalyzerTab) -> Unit,
     onOpenAppManager: () -> Unit,
     onOpenWifiServer: () -> Unit,
+    onAddCloud: () -> Unit,
+    onOpenCloud: (CloudAccount) -> Unit,
     onOpenSettings: () -> Unit,
     onLaunchScanner: () -> Unit,
     onOpenFile: (FileItem) -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val volumes = remember { LocalFileRepository.getStorageVolumes(context) }
     val bookmarks by BookmarksStore.observe(context).collectAsState(initial = emptyList())
+    val cloudAccounts by CloudConnectionStore.observe(context).collectAsState(initial = emptyList())
     var recentFiles by remember { mutableStateOf<List<FileItem>>(emptyList()) }
 
     val quickAccessItems = remember {
@@ -149,7 +161,7 @@ fun HomeScreen(
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
-                        text = "Dual-Pane Explorer · Vault · Analyzer",
+                        text = "Dual-Pane · Cloud · Vault · Analyzer",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -275,6 +287,84 @@ fun HomeScreen(
                                         style = MaterialTheme.typography.labelLarge,
                                         color = MaterialTheme.colorScheme.primary
                                     )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Solid Explorer-Style Cloud & Network Connections
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Cloud & Network", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
+                    TextButton(onClick = onAddCloud) {
+                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text(" Add Cloud")
+                    }
+                }
+
+                if (cloudAccounts.isEmpty()) {
+                    LiquidGlassCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        tint = ExpressiveCyan,
+                        onClick = onAddCloud
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(ExpressiveCyan.copy(alpha = 0.24f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Rounded.Cloud, contentDescription = null, tint = ExpressiveCyan, modifier = Modifier.size(24.dp))
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Add Cloud or Network Drive", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "Google Drive, OneDrive, Dropbox, Nextcloud, ownCloud, Koofr, Yandex, pCloud, WebDAV & FTP",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                } else {
+                    cloudAccounts.forEach { acc ->
+                        val accent = Color(acc.provider.accentHex)
+                        LiquidGlassCard(
+                            modifier = Modifier.fillMaxWidth(),
+                            tint = accent,
+                            onClick = { onOpenCloud(acc) }
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(accent.copy(alpha = 0.24f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(Icons.Rounded.Cloud, contentDescription = null, tint = accent, modifier = Modifier.size(22.dp))
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(acc.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("${acc.provider.displayName} · ${acc.provider.protocolLabel}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                IconButton(onClick = {
+                                    scope.launch { CloudConnectionStore.delete(context, acc.id) }
+                                }) {
+                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = "Remove", tint = ExpressivePink)
                                 }
                             }
                         }
