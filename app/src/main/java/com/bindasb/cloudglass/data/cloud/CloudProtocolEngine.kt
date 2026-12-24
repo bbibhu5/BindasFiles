@@ -78,6 +78,7 @@ object CloudProtocolEngine {
                     CloudProviderType.FTP -> uploadFtp(account, parentIdOrPath.ifBlank { "/" }, localFile)
                     else -> uploadWebDav(account, parentIdOrPath.ifBlank { "/" }, localFile)
                 }
+                Unit
             }
         }
 
@@ -91,6 +92,7 @@ object CloudProtocolEngine {
                     CloudProviderType.FTP -> createFolderFtp(account, parentIdOrPath.ifBlank { "/" }, name)
                     else -> createFolderWebDav(account, parentIdOrPath.ifBlank { "/" }, name)
                 }
+                Unit
             }
         }
 
@@ -104,6 +106,7 @@ object CloudProtocolEngine {
                     CloudProviderType.FTP -> deleteFtp(account, entry)
                     else -> deleteWebDav(account, entry)
                 }
+                Unit
             }
         }
 
@@ -609,39 +612,47 @@ object CloudProtocolEngine {
         out
     }
 
-    private fun downloadFtp(account: CloudAccount, entry: CloudFileEntry, destFile: File) = withFtpSession(account) { r, w ->
-        openPasvDataSocket(r, w).use { dataSock ->
-            w.write("RETR ${entry.remotePath}\r\n"); w.flush()
-            val resp = readFtpResponse(r)
-            if (!resp.startsWith("1")) error("FTP RETR failed: $resp")
-            BufferedInputStream(dataSock.getInputStream()).use { inp ->
-                FileOutputStream(destFile).use { out -> inp.copyTo(out, 32 * 1024) }
+    private fun downloadFtp(account: CloudAccount, entry: CloudFileEntry, destFile: File) {
+        withFtpSession(account) { r, w ->
+            openPasvDataSocket(r, w).use { dataSock ->
+                w.write("RETR ${entry.remotePath}\r\n"); w.flush()
+                val resp = readFtpResponse(r)
+                if (!resp.startsWith("1")) error("FTP RETR failed: $resp")
+                BufferedInputStream(dataSock.getInputStream()).use { inp ->
+                    FileOutputStream(destFile).use { out -> inp.copyTo(out, 32 * 1024) }
+                }
+                readFtpResponse(r)
             }
-            readFtpResponse(r)
         }
     }
 
-    private fun uploadFtp(account: CloudAccount, parentPath: String, localFile: File) = withFtpSession(account) { r, w ->
-        val remote = if (parentPath == "/" || parentPath.isBlank()) "/${localFile.name}" else "${parentPath.trimEnd('/')}/${localFile.name}"
-        openPasvDataSocket(r, w).use { dataSock ->
-            w.write("STOR $remote\r\n"); w.flush()
-            val resp = readFtpResponse(r)
-            if (!resp.startsWith("1")) error("FTP STOR failed: $resp")
-            FileInputStream(localFile).use { inp -> dataSock.getOutputStream().use { out -> inp.copyTo(out, 32 * 1024) } }
-            readFtpResponse(r)
+    private fun uploadFtp(account: CloudAccount, parentPath: String, localFile: File) {
+        withFtpSession(account) { r, w ->
+            val remote = if (parentPath == "/" || parentPath.isBlank()) "/${localFile.name}" else "${parentPath.trimEnd('/')}/${localFile.name}"
+            openPasvDataSocket(r, w).use { dataSock ->
+                w.write("STOR $remote\r\n"); w.flush()
+                val resp = readFtpResponse(r)
+                if (!resp.startsWith("1")) error("FTP STOR failed: $resp")
+                FileInputStream(localFile).use { inp -> dataSock.getOutputStream().use { out -> inp.copyTo(out, 32 * 1024) } }
+                readFtpResponse(r)
+            }
         }
     }
 
-    private fun createFolderFtp(account: CloudAccount, parentPath: String, name: String) = withFtpSession(account) { r, w ->
-        val target = if (parentPath == "/" || parentPath.isBlank()) "/$name" else "${parentPath.trimEnd('/')}/$name"
-        val resp = sendFtp(w, r, "MKD $target")
-        if (!resp.startsWith("257")) error("FTP MKD failed: $resp")
+    private fun createFolderFtp(account: CloudAccount, parentPath: String, name: String) {
+        withFtpSession(account) { r, w ->
+            val target = if (parentPath == "/" || parentPath.isBlank()) "/$name" else "${parentPath.trimEnd('/')}/$name"
+            val resp = sendFtp(w, r, "MKD $target")
+            if (!resp.startsWith("257")) error("FTP MKD failed: $resp")
+        }
     }
 
-    private fun deleteFtp(account: CloudAccount, entry: CloudFileEntry) = withFtpSession(account) { r, w ->
-        val cmd = if (entry.isDirectory) "RMD ${entry.remotePath}" else "DELE ${entry.remotePath}"
-        val resp = sendFtp(w, r, cmd)
-        if (!resp.startsWith("250")) error("FTP delete failed: $resp")
+    private fun deleteFtp(account: CloudAccount, entry: CloudFileEntry) {
+        withFtpSession(account) { r, w ->
+            val cmd = if (entry.isDirectory) "RMD ${entry.remotePath}" else "DELE ${entry.remotePath}"
+            val resp = sendFtp(w, r, cmd)
+            if (!resp.startsWith("250")) error("FTP delete failed: $resp")
+        }
     }
 
     private fun sendFtp(writer: BufferedWriter, reader: BufferedReader, cmd: String): String {
